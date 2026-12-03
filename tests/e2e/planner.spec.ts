@@ -47,7 +47,7 @@ test('Today timeline: place from the tray, move, undo, push the rest', async ({ 
   await screen.getByTestId('tl-unscheduled').click();
   const first = await page.locator('.tl-drawer-open').getByTestId('tl-chip').first().getAttribute('data-tl-chip');
   await page.locator('.tl-drawer-open').getByTestId('tl-chip').first().click();
-  await expect(screen.getByTestId('tl-armed')).toBeVisible();
+  await expect(page.getByTestId('tl-armed')).toBeVisible();
   await scrollTo(page, 8 * 60);
   const col = (await screen.getByTestId('tl-col').first().boundingBox())!;
   await page.mouse.click(col.x + col.width / 2, col.y + 9 * 60 * 1.2 + 18);

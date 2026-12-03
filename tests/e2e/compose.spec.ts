@@ -79,6 +79,7 @@ test('Planner: Unscheduled lives in a searchable drawer and drags onto the grid'
   expect(await drawer.getByTestId('tl-chip').count()).toBeLessThan(all);
 
   // A short hold lifts it; the drawer gets out of the way; drop on the grid
+  await page.waitForTimeout(500); // let the drawer finish rising
   const item = (await drawer.getByTestId('tl-chip').first().boundingBox())!;
   const col = (await screen.getByTestId('tl-col').first().boundingBox())!;
   await page.evaluate(async ({ item, col }) => {

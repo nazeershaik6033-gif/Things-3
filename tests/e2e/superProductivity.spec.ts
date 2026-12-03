@@ -36,7 +36,7 @@ test('short syntax files tags, project, date and estimate', async ({ page }) => 
 });
 
 test('track time on a to-do, see it live, stop it, find it in the Worklog', async ({ page }) => {
-  await (await homeRow(page, 'home-inbox')).click();
+  await (await homeRow(page, 'home-today')).click(); // new to-dos start on Today
   await quickAdd(page, 'Deep work block');
   await currentScreen(page).getByText('Deep work block').click();
   const card = page.locator('[data-task-card]');
@@ -62,7 +62,7 @@ test('track time on a to-do, see it live, stop it, find it in the Worklog', asyn
 });
 
 test('estimate a to-do from the card', async ({ page }) => {
-  await (await homeRow(page, 'home-inbox')).click();
+  await (await homeRow(page, 'home-today')).click(); // new to-dos start on Today
   await quickAdd(page, 'Write proposal');
   await currentScreen(page).getByText('Write proposal').click();
   const card = page.locator('[data-task-card]');
@@ -73,7 +73,7 @@ test('estimate a to-do from the card', async ({ page }) => {
 });
 
 test('make a to-do repeat daily and see the next one ahead', async ({ page }) => {
-  await (await homeRow(page, 'home-inbox')).click();
+  await (await homeRow(page, 'home-today')).click(); // new to-dos start on Today
   await quickAdd(page, 'Stand-up notes');
   await currentScreen(page).getByText('Stand-up notes').click();
   const card = page.locator('[data-task-card]');
@@ -83,8 +83,7 @@ test('make a to-do repeat daily and see the next one ahead', async ({ page }) =>
   await card.getByTestId('repeat-save').click();
 
   // It became a repeating to-do for today; the next occurrence is in Upcoming
-  await page.getByTestId('back-button').last().click();
-  await (await homeRow(page, 'home-today')).click();
+  await page.getByTestId('card-backdrop').click({ position: { x: 20, y: 20 } });
   const row = currentScreen(page).locator('div.task-row', { hasText: 'Stand-up notes' });
   await expect(row.getByTestId('repeat-badge')).toBeVisible();
   await page.getByTestId('back-button').last().click();

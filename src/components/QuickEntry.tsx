@@ -55,11 +55,17 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
   const [tagDraft, setTagDraft] = createSignal('');
   const [showTagInput, setShowTagInput] = createSignal(false);
   const [tagIds, setTagIds] = createSignal<string[]>([]);
-  // Today unless the caller brought a day (a timeline slot, an Upcoming date)
-  const [startDate, setStartDate] = createSignal<DateStr | null>(init.startDate ?? currentDate());
+  // Magic Plus dropped at a spot in the Inbox or Someday is an explicit "put
+  // it here": that one keeps the list. Every other new to-do starts on Today,
+  // unless the caller brought a day (a timeline slot, an Upcoming date).
+  const placedInList = !!init.orderKey && (init.destination.bucket === 'inbox' || init.destination.bucket === 'someday')
+    && !init.startDate ? init.destination.bucket! : null;
+  const [startDate, setStartDate] = createSignal<DateStr | null>(
+    placedInList ? null : (init.startDate ?? currentDate()),
+  );
   const [evening, setEvening] = createSignal(init.evening ?? false);
   // A dated to-do is never in the Inbox; picking Inbox (or No date) undates it
-  const [bucket, setBucket] = createSignal<'inbox' | 'anytime' | 'someday'>('anytime');
+  const [bucket, setBucket] = createSignal<'inbox' | 'anytime' | 'someday'>(placedInList ?? 'anytime');
   const [deadline, setDeadline] = createSignal<DateStr | null>(null);
   const [dest, setDest] = createSignal<TaskDestination>(init.destination);
   const [sub, setSub] = createSignal<SubSheet>(null);

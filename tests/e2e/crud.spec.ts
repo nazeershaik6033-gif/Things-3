@@ -13,6 +13,10 @@ test('full lifecycle: create → schedule → complete → logbook → reopen', 
   await (await homeRow(page, 'home-inbox')).click();
   await tapPlus(page);
   await page.getByPlaceholder('New To-Do').fill('Write the report');
+  // New to-dos start on Today; choosing the Inbox list leaves it unplanned
+  await page.getByTestId('qe-list').click();
+  await page.getByRole('button', { name: 'Inbox', exact: true }).last().click();
+  await expect(page.getByTestId('qe-when-today')).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId('quick-entry-save').click();
   await expect(page.getByText('Write the report')).toBeVisible();
 
@@ -57,10 +61,12 @@ test('quick entry with notes, checklist, tags, deadline and destination', async 
   await page.getByRole('button', { name: 'Notes', exact: true }).click();
   await page.getByPlaceholder('Notes').fill('Use the **new** template');
 
-  // Checklist
+  // Checklist: the toolbar button lands in the always-there sub-item field
   await page.getByRole('button', { name: 'Checklist', exact: true }).click();
-  await page.getByText('+ Add item').click();
-  await page.locator('input[data-checklist-id]').first().fill('Outline');
+  await expect(page.getByTestId('qe-checklist-new')).toBeFocused();
+  await page.getByTestId('qe-checklist-new').fill('Outline');
+  await page.getByTestId('qe-checklist-new').press('Enter');
+  await expect(page.locator('input[data-checklist-id]').first()).toHaveValue('Outline');
 
   // Deadline (pick a day from the calendar: use "Today" not available → tap a date)
   await page.getByRole('button', { name: 'Deadline', exact: true }).click();
@@ -68,7 +74,7 @@ test('quick entry with notes, checklist, tags, deadline and destination', async 
   await page.getByRole('button', { name: '15', exact: true }).click();
 
   // Destination → Website Launch project
-  await page.getByRole('button', { name: /Inbox/ }).last().click();
+  await page.getByTestId('qe-list').click();
   await page.getByRole('button', { name: 'Website Launch' }).last().click();
 
   await page.getByTestId('quick-entry-save').click();
@@ -85,16 +91,20 @@ test('typing keystroke-by-keystroke into a 2nd+ checklist item keeps focus', asy
   await page.getByPlaceholder('New To-Do').fill('Trip packing list');
   await page.getByRole('button', { name: 'Checklist' }).click();
 
-  await page.getByText('+ Add item').click();
-  const first = page.locator('input[data-checklist-id]').nth(0);
-  await first.pressSequentially('Passport', { delay: 20 });
-  await expect(first).toHaveValue('Passport');
-  await first.press('Enter');
+  // Return in the add field adds the item and stays in the field
+  const add = page.getByTestId('qe-checklist-new');
+  await add.pressSequentially('Passport', { delay: 20 });
+  await add.press('Enter');
+  await expect(add).toBeFocused();
+  await add.pressSequentially('Toothbrush', { delay: 20 });
+  await add.press('Enter');
+  await expect(page.locator('input[data-checklist-id]')).toHaveCount(2);
 
+  // Editing the 2nd item keystroke by keystroke keeps focus in it
   const second = page.locator('input[data-checklist-id]').nth(1);
-  await expect(second).toBeFocused();
-  await second.pressSequentially('Toothbrush', { delay: 20 });
-  await expect(second).toHaveValue('Toothbrush');
+  await second.click();
+  await second.pressSequentially(' kit', { delay: 20 });
+  await expect(second).toHaveValue('Toothbrush kit');
   await expect(second).toBeFocused();
 });
 

@@ -51,15 +51,19 @@ test('quick entry toolbar taps never steal focus from the field', async ({ page 
   await page.getByPlaceholder('New To-Do').click();
   await page.keyboard.type('Plan the trip');
 
-  // The checklist ("to-dos") icon was the reported offender.
-  await page.getByRole('button', { name: 'Checklist' }).click();
+  // Tags, the date row: focus (and the keyboard) stays in the title
+  await page.getByRole('button', { name: 'Tags' }).click();
   let focused = await focusedInfo(page);
   expect(focused.placeholder).toBe('New To-Do');
   expect(focused.value).toBe('Plan the trip');
-
-  await page.getByRole('button', { name: 'Tags' }).click();
+  await page.getByTestId('qe-when-tomorrow').click();
   focused = await focusedInfo(page);
   expect(focused.placeholder).toBe('New To-Do');
+
+  // The checklist icon hands focus straight to the sub-item field, never to nothing
+  await page.getByRole('button', { name: 'Checklist' }).click();
+  focused = await focusedInfo(page);
+  expect(focused.placeholder).toBe('Add a sub-item');
 });
 
 test('quick entry shows title, notes and checklist at once', async ({ page }) => {
@@ -70,9 +74,8 @@ test('quick entry shows title, notes and checklist at once', async ({ page }) =>
 
   await page.getByPlaceholder('New To-Do').fill('Pack');
   await page.getByPlaceholder('Notes').fill('Passport, charger');
-  await page.getByRole('button', { name: 'Checklist' }).click();
-  await page.getByText('+ Add item').click();
-  await page.locator('input[data-checklist-id]').first().fill('Socks');
+  await page.getByTestId('qe-checklist-new').fill('Socks');
+  await page.getByTestId('qe-checklist-new').press('Enter');
 
   // All three fields coexist rather than replacing one another.
   await expect(page.getByPlaceholder('New To-Do')).toHaveValue('Pack');
@@ -80,8 +83,8 @@ test('quick entry shows title, notes and checklist at once', async ({ page }) =>
 
   await page.getByTestId('quick-entry-save').click();
   await expect(page.getByTestId('quick-entry-save')).toBeHidden();
-  await (await homeRow(page, 'home-inbox')).click();
-  await expect(page.getByText('Pack')).toBeVisible();
+  await (await homeRow(page, 'home-today')).click(); // new to-dos start on Today
+  await expect(page.locator('.screen').last().getByText('Pack', { exact: true })).toBeVisible();
 });
 
 test('card notes keep focus and every character across debounce flushes', async ({ page }) => {

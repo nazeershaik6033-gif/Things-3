@@ -21,7 +21,8 @@ test('Quick Entry reads plain words: time, length and a weekly repeat', async ({
 
 test('"Keep as text" saves the words as typed', async ({ page }) => {
   await loadSeeded(page);
-  await (await homeRow(page, 'home-inbox')).click();
+  // New to-dos start on Today
+  await (await homeRow(page, 'home-today')).click();
   await tapPlus(page);
   await page.locator('[data-quick-entry] textarea').first().fill('Read Monday notes');
   await expect(page.getByTestId('short-syntax-preview')).toHaveText('Mon');

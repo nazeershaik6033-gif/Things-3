@@ -780,10 +780,12 @@ export function Timeline(props: {
         </Show>
       </div>
 
-      {/* A to-do picked from the drawer, waiting for a time */}
+      {/* A to-do picked from the drawer, waiting for a time. It floats, so
+          the grid doesn't shift under the finger about to tap it. */}
       <Show when={armed() ? taskById().get(armed()!) : undefined}>
         {(t) => (
-          <div data-tl-nodrag data-testid="tl-armed" class="rise tl-armed-bar">
+          <Portal>
+          <div data-tl-nodrag data-testid="tl-armed" class="tl-armed-bar">
             <Icon name="clock" size={14} />
             <span style={{ flex: '1', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>
               Tap a time for “{t().title || 'New To-Do'}”
@@ -796,6 +798,7 @@ export function Timeline(props: {
               Cancel
             </button>
           </div>
+          </Portal>
         )}
       </Show>
 

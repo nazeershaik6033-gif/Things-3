@@ -20,7 +20,7 @@ async function taskTitles(page: import('@playwright/test').Page): Promise<string
 
 test('a reload on a route whose id contains "seed" keeps the data', async ({ page }) => {
   await loadSeeded(page);
-  await (await homeRow(page, 'home-inbox')).click();
+  await (await homeRow(page, 'home-today')).click(); // new to-dos start on Today
   await tapPlus(page);
   await page.getByPlaceholder('New To-Do').fill('Precious to-do');
   await page.getByTestId('quick-entry-save').click();
@@ -34,7 +34,7 @@ test('a reload on a route whose id contains "seed" keeps the data', async ({ pag
 
 test('completed to-dos stay in the Logbook across a reload', async ({ page }) => {
   await loadSeeded(page);
-  await (await homeRow(page, 'home-inbox')).click();
+  await (await homeRow(page, 'home-today')).click(); // new to-dos start on Today
   await tapPlus(page);
   await page.getByPlaceholder('New To-Do').fill('Logged to-do');
   await page.getByTestId('quick-entry-save').click();
@@ -52,7 +52,7 @@ test('completed to-dos stay in the Logbook across a reload', async ({ page }) =>
 
 test('re-seeding over existing data asks first, and declining keeps the data', async ({ page }) => {
   await loadSeeded(page);
-  await (await homeRow(page, 'home-inbox')).click();
+  await (await homeRow(page, 'home-today')).click(); // new to-dos start on Today
   await tapPlus(page);
   await page.getByPlaceholder('New To-Do').fill('Do not delete me');
   await page.getByTestId('quick-entry-save').click();

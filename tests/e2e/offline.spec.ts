@@ -35,7 +35,7 @@ test('app works fully offline after first load (service worker)', async ({ page,
 
 test('data persists across full reload (fresh page, same storage)', async ({ page }) => {
   await loadSeeded(page);
-  await (await homeRow(page, 'home-inbox')).click();
+  await (await homeRow(page, 'home-today')).click(); // new to-dos start on Today
   await tapPlus(page);
   await page.getByPlaceholder('New To-Do').fill('Persistence check');
   await page.getByTestId('quick-entry-save').click();
@@ -43,6 +43,6 @@ test('data persists across full reload (fresh page, same storage)', async ({ pag
 
   await page.goto('./'); // plain load, no reseed
   await page.waitForSelector('[data-testid="home-inbox"]');
-  await (await homeRow(page, 'home-inbox')).click();
+  await (await homeRow(page, 'home-today')).click();
   await expect(page.getByText('Persistence check')).toBeVisible();
 });

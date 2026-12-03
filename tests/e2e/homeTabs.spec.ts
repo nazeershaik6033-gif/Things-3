@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { currentScreen, loadSeeded } from './helpers';
+import { currentScreen, homeRow, loadSeeded } from './helpers';
 
 test('home is split into tabs: Tasks, Plan, Focus & Habits, Track', async ({ page }) => {
   await loadSeeded(page);
@@ -44,10 +44,11 @@ test('the + spins into a menu of things to create', async ({ page }) => {
   await plus.click();
   await page.getByTestId('add-todo').click();
   await expect(page.getByTestId('add-menu')).toHaveCount(0);
-  await page.keyboard.type('Water the plants');
+  await page.keyboard.type('Water the ferns');
   await page.getByTestId('quick-entry-save').click();
-  await page.getByTestId('home-inbox').click();
-  await expect(currentScreen(page).getByText('Water the plants')).toBeVisible();
+  // New to-dos start on Today
+  await (await homeRow(page, 'home-today')).click();
+  await expect(currentScreen(page).getByText('Water the ferns')).toBeVisible();
 });
 
 test('move a row to another tab with a long-press, and it stays there', async ({ page }) => {
