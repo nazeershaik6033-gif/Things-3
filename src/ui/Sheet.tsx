@@ -33,6 +33,8 @@ export function Sheet(props: {
   /** Follow the keyboard (quick entry). */
   trackKeyboard?: boolean;
   maxWidth?: number;
+  /** Hands the owner the animated close, for closing after a pick. */
+  closeRef?: (close: () => void) => void;
 }): JSX.Element {
   let sheetEl!: HTMLDivElement;
   let backdropEl!: HTMLDivElement;
@@ -64,6 +66,7 @@ export function Sheet(props: {
   }
 
   onMount(() => {
+    props.closeRef?.(() => close());
     height = sheetEl.offsetHeight + 40;
     if (reduceMotion()) {
       spring = createSpring(0, apply, SPRING.nav);

@@ -43,9 +43,11 @@ test('Today timeline: place from the tray, move, undo, push the rest', async ({ 
   await expect(screen.getByTestId('timeline')).toBeVisible();
   await expect(screen.getByTestId('tl-now')).toBeVisible();
 
-  // Tap a tray chip, then tap 9:00 on the grid
-  const first = await screen.getByTestId('tl-chip').first().getAttribute('data-tl-chip');
-  await screen.getByTestId('tl-chip').first().click();
+  // Open the Unscheduled drawer, tap a to-do, then tap 9:00 on the grid
+  await screen.getByTestId('tl-unscheduled').click();
+  const first = await page.locator('.tl-drawer-open').getByTestId('tl-chip').first().getAttribute('data-tl-chip');
+  await page.locator('.tl-drawer-open').getByTestId('tl-chip').first().click();
+  await expect(screen.getByTestId('tl-armed')).toBeVisible();
   await scrollTo(page, 8 * 60);
   const col = (await screen.getByTestId('tl-col').first().boundingBox())!;
   await page.mouse.click(col.x + col.width / 2, col.y + 9 * 60 * 1.2 + 18);
@@ -61,7 +63,8 @@ test('Today timeline: place from the tray, move, undo, push the rest', async ({ 
   await expect.poll(() => blockStarts(page)).toEqual([expect.stringMatching(/@540$/)]);
 
   // A second block right after it; with Push rest on, growing the first pushes it
-  await screen.getByTestId('tl-chip').first().click();
+  await screen.getByTestId('tl-unscheduled').click();
+  await page.locator('.tl-drawer-open').getByTestId('tl-chip').first().click();
   await page.mouse.click(col.x + col.width / 2, col.y + 9.5 * 60 * 1.2 + 18);
   await expect(page.getByTestId('toast-text')).toHaveText('Scheduled 9:30 AM');
   await screen.getByTestId('tl-push').click();

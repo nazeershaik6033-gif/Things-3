@@ -17,6 +17,10 @@ import { haptic } from '../app/motion';
 export function ChecklistEditor(props: {
   items: ChecklistItem[];
   onChange: (items: ChecklistItem[]) => void;
+  /** The owner draws its own always-present "add" field (Quick Entry). */
+  hideAdd?: boolean;
+  /** Backspace in an empty first item, or Enter in the last: hand focus back. */
+  onExitEnd?: () => void;
 }): JSX.Element {
   const update = (id: string, patch: Partial<ChecklistItem>) => {
     props.onChange(props.items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
@@ -84,7 +88,9 @@ export function ChecklistEditor(props: {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  focusItem(insertAfter(item().id));
+                  const last = props.items[props.items.length - 1]?.id === item().id;
+                  if (last && props.onExitEnd) props.onExitEnd();
+                  else focusItem(insertAfter(item().id));
                 } else if (e.key === 'Backspace' && item().title === '') {
                   e.preventDefault();
                   const idx = props.items.findIndex((i) => i.id === item().id);
@@ -104,7 +110,7 @@ export function ChecklistEditor(props: {
           </div>
         )}
       </Key>
-      <button
+      {!props.hideAdd && <button
         class="pressable"
         // pointerdown (not click): fires before a focused textarea blurs and
         // reflows the card, so the tap can't get lost mid-layout
@@ -115,7 +121,7 @@ export function ChecklistEditor(props: {
         style={{ color: 'var(--text-secondary)', 'font-size': 'calc(14px * var(--ts))', padding: '4px 0 2px 27px' }}
       >
         + Add item
-      </button>
+      </button>}
     </div>
   );
 }

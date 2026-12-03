@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { Key } from '@solid-primitives/keyed';
 import type { CalendarEvent, DateStr, Sprint, Task } from '../db/models';
@@ -15,7 +15,8 @@ import { calendarColor } from '../app/calendar';
 import { EventSheet } from './EventSheet';
 import { alertState, effectiveAlerts, tasksWithAlertsOn } from '../domain/taskAlerts';
 import { release, tryClaim } from '../gestures/arbiter';
-import { dayOfMonth, weekdayName } from '../domain/dates';
+import { createPan } from '../gestures/createPan';
+import { dayOfMonth, formatRelative, weekdayName } from '../domain/dates';
 import { isMit } from '../domain/focus';
 import {
   DAY_MIN, DEFAULT_BLOCK_MIN, allDayEvents, applyEdit, dayBlocks, formatClock, formatRange,
@@ -47,7 +48,11 @@ export const PX_PER_MIN = 1.2; // 72px an hour
 const HOUR_PX = 60 * PX_PER_MIN;
 const GRID_PX = DAY_MIN * PX_PER_MIN;
 const GUTTER = 46;
+/** Drawing a new block on empty space needs a deliberate hold: a finger that
+ *  rests before it scrolls must not start drawing. */
 const HOLD_MS = 350;
+/** Lifting a to-do (a block, or one from the Unscheduled drawer) is quick. */
+const LIFT_MS = 160;
 const TOUCH_SLOP = 8;
 const MOUSE_SLOP = 4;
 const EDGE = 44; // autoscroll zone below the pinned header and above the scroller's bottom
@@ -93,7 +98,19 @@ export function Timeline(props: {
   const [selected, setSelected] = createSignal<string | null>(null);
   const [armed, setArmed] = createSignal<string | null>(null);
   const [sheetTask, setSheetTask] = createSignal<string | null>(null);
-  const [ghost, setGhost] = createSignal<{ x: number; y: number; title: string } | null>(null);
+  /** The Unscheduled drawer: open, and tucked away while one of its to-dos is
+   *  being dragged so the whole grid is visible. */
+  const [drawerOpen, setDrawerOpen] = createSignal(false);
+  const [drawerTucked, setDrawerTucked] = createSignal(false);
+  const [query, setQuery] = createSignal('');
+  /** The drawer item under a finger that may become a lift. */
+  const [pressing, setPressing] = createSignal<string | null>(null);
+  /** After a drop, the new places hold until the database catches up, so a
+   *  block never flicks back to where it was for a frame. */
+  const [settle, setSettle] = createSignal<Map<string, { date: DateStr; span: Span }> | null>(null);
+  const [landing, setLanding] = createSignal<{ taskId: string; title: string; date: DateStr; span: Span } | null>(null);
+  let ghostEl: HTMLDivElement | undefined;
+  let searchEl: HTMLInputElement | undefined;
 
   const taskById = createMemo(() => new Map(props.tasks.map((t) => [t.id, t])));
   const eventById = createMemo(() => new Map(props.events.map((e) => [e.id, e])));
@@ -110,7 +127,7 @@ export function Timeline(props: {
   const previews = createMemo(() => {
     const d = drag();
     const out = new Map<string, { date: DateStr; span: Span }>();
-    if (!d || d.kind !== 'edit') return out;
+    if (!d || d.kind !== 'edit') return settle() ?? out;
     out.set(d.key, { date: d.date, span: d.span });
     if (pushMode()) {
       const day = (blocksByDate().get(d.date) ?? []).filter((b) => b.key !== d.key);
@@ -152,6 +169,52 @@ export function Timeline(props: {
     }
     return out;
   });
+
+  const trayFiltered = createMemo(() => {
+    const q = query().trim().toLowerCase();
+    if (!q) return trayTasks();
+    return trayTasks().filter((t) => t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q));
+  });
+  /** Earlier (rolled over) · Today · each later day that is showing. */
+  const trayGroups = createMemo(() => {
+    const groups: { label: string; tasks: Task[] }[] = [];
+    const by = new Map<string, Task[]>();
+    for (const t of trayFiltered()) {
+      const k = t.startDate! < today() ? 'earlier' : t.startDate!;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k)!.push(t);
+    }
+    const keys = [...by.keys()].sort((a, b) => (a === 'earlier' ? -1 : b === 'earlier' ? 1 : a < b ? -1 : 1));
+    for (const k of keys) {
+      groups.push({ label: k === 'earlier' ? 'Earlier' : formatRelative(k, today()), tasks: by.get(k)! });
+    }
+    return groups;
+  });
+
+  // Hold the dropped places until the blocks really sit there
+  createEffect(() => {
+    const st = settle();
+    if (!st) return;
+    const all = blocksByDate();
+    const caught = [...st].every(([key, p]) => {
+      const b = all.get(p.date)?.find((x) => x.key === key);
+      return b && b.startMin === p.span.startMin && b.endMin === p.span.endMin;
+    });
+    if (caught) setSettle(null);
+  });
+  createEffect(() => {
+    const l = landing();
+    if (l && blocksByDate().get(l.date)?.some((b) => b.key === `task:${l.taskId}`)) setLanding(null);
+  });
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  const holdUntilWritten = () => {
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      setSettle(null);
+      setLanding(null);
+    }, 1500);
+  };
+  onCleanup(() => clearTimeout(settleTimer));
 
   const allDay = (date: DateStr) => ({
     events: allDayEvents(date, props.events),
@@ -206,18 +269,28 @@ export function Timeline(props: {
       const span = spanFromDrag(d.anchorMin, min, step, DEFAULT_BLOCK_MIN);
       if (span.startMin !== d.span.startMin || span.endMin !== d.span.endMin) setDrag({ ...d, span });
     } else {
-      setGhost({ x: last.x, y: last.y, title: d.title });
       const date = dateAt(geo, last.x, false);
       // Over the pinned header is "not on the grid": the time under it is hidden
       const belowHeader = last.y >= stickyEl.getBoundingClientRect().bottom;
       const inGrid = date !== null && belowHeader && min >= 0 && min <= DAY_MIN;
       const start = Math.max(0, Math.min(DAY_MIN - d.len, snapMin(min - Math.min(d.len, 60) / 2, step)));
-      setDrag({ ...d, date: inGrid ? date : null, span: inGrid ? { startMin: start, endMin: start + d.len } : null });
+      const nextDate = inGrid ? date : null;
+      if (ghostEl) ghostEl.style.opacity = inGrid ? '0' : '1';
+      // Only a new slot re-renders; the finger's own motion is the ghost's job
+      if (nextDate !== d.date || (inGrid && d.span?.startMin !== start)) {
+        if (inGrid) haptic('tick');
+        setDrag({ ...d, date: nextDate, span: inGrid ? { startMin: start, endMin: start + d.len } : null });
+      }
     }
   };
 
-  /** A tray drag starts inside the pinned header, which is the scroll-up
-   *  zone; it only autoscrolls once it has been over the hours. */
+  /** The card under the finger: written straight to the element, every move. */
+  const moveGhost = () => {
+    if (ghostEl) ghostEl.style.transform = `translate3d(${last.x - 28}px, ${last.y - 58}px, 0)`;
+  };
+
+  /** A drawer drag starts over an edge zone; it only autoscrolls once it has
+   *  been over the hours. */
   let enteredGrid = false;
   /** When the pointer entered an edge zone: scrolling waits a moment, so
    *  passing through the zone on the way somewhere doesn't scroll. */
@@ -230,7 +303,9 @@ export function Timeline(props: {
     const { scroller } = geo;
     // The visible hours start below the pinned header, wherever it is now
     const top = Math.max(geo.scrollerTop, stickyEl.getBoundingClientRect().bottom);
-    if (last.y >= top) enteredGrid = true;
+    // A to-do carried up from the drawer starts in the bottom scroll zone; it
+    // only scrolls once it has been out over the hours, clear of both edges.
+    if (d.kind === 'tray' ? last.y >= top + EDGE && last.y <= geo.scrollerBottom - EDGE : last.y >= top) enteredGrid = true;
     let dy = 0;
     if (d.kind === 'tray' && !enteredGrid) dy = 0;
     else if (last.y < top + EDGE) dy = -Math.min(18, Math.ceil((top + EDGE - last.y) / 6));
@@ -270,7 +345,14 @@ export function Timeline(props: {
       /* the pointer may already be gone */
     }
     haptic('tick');
+    setPressing(null);
+    if (state.kind === 'tray') {
+      setArmed(null);
+      setDrawerTucked(true);
+      (document.activeElement as HTMLElement | null)?.blur?.();
+    }
     setDrag(state);
+    moveGhost();
     update();
     raf = requestAnimationFrame(autoscroll);
     return true;
@@ -279,12 +361,13 @@ export function Timeline(props: {
   const finish = () => {
     cancelAnimationFrame(raf);
     raf = 0;
+    cancelAnimationFrame(moveRaf);
+    moveRaf = 0;
     document.removeEventListener('touchmove', blockScroll);
     window.removeEventListener('pointermove', dragMove);
     window.removeEventListener('pointerup', dragUp);
     window.removeEventListener('pointercancel', dragCancel);
     release('timeline');
-    setGhost(null);
     geo = null;
   };
 
@@ -300,6 +383,8 @@ export function Timeline(props: {
         changes.push({ id: key.slice(5), date: p.date, startTime: toHHMM(p.span.startMin), durationMin: p.span.endMin - p.span.startMin });
         pushed++;
       }
+      setSettle(new Map(pv));
+      holdUntilWritten();
       const what = d.mode === 'move'
         ? `Moved to ${d.date !== today() && d.date !== d.fromDate ? `${weekdayName(d.date).slice(0, 3)} ` : ''}${formatClock(d.span.startMin)}`
         : formatRange(d.span.startMin, d.span.endMin);
@@ -313,7 +398,14 @@ export function Timeline(props: {
         durationMin: d.span.endMin - d.span.startMin,
       });
     } else if (d.date && d.span) {
+      setLanding({ taskId: d.taskId, title: d.title, date: d.date, span: d.span });
+      holdUntilWritten();
+      setDrawerOpen(false);
+      setDrawerTucked(false);
       await place(d.taskId, d.date, d.span.startMin);
+    } else {
+      // Let go off the grid: nothing changes, and the drawer comes back
+      setDrawerTucked(false);
     }
   };
 
@@ -367,6 +459,7 @@ export function Timeline(props: {
 
     let start: (() => DragState | null) | null = null;
     let immediate = false;
+    let hold = LIFT_MS;
     if (handle) {
       const key = handle.dataset.tlKey!;
       const mode = handle.dataset.tlHandle === 'start' ? 'resize-start' : 'resize-end';
@@ -380,9 +473,13 @@ export function Timeline(props: {
       immediate = mouse ? false : selected() === key;
     } else if (chip) {
       const t = taskById().get(chip.dataset.tlChip!);
-      if (t) start = () => ({ kind: 'tray', taskId: t.id, title: t.title || 'New To-Do', len: taskDuration(t), date: null, span: null });
+      if (t) {
+        start = () => ({ kind: 'tray', taskId: t.id, title: t.title || 'New To-Do', len: taskDuration(t), date: null, span: null });
+        if (!mouse) setPressing(t.id);
+      }
     } else if (col) {
       const date = col.dataset.tlCol!;
+      hold = HOLD_MS;
       start = () => {
         const g = measure();
         if (!g) return null;
@@ -397,7 +494,7 @@ export function Timeline(props: {
       startFrom(pending, e);
       return;
     }
-    if (!mouse) pending.timer = setTimeout(() => pending && startFrom(pending, pending.e), HOLD_MS);
+    if (!mouse) pending.timer = setTimeout(() => pending && startFrom(pending, pending.e), hold);
   };
 
   const onPointerMove = (e: PointerEvent) => {
@@ -409,10 +506,12 @@ export function Timeline(props: {
     } else if (moved > TOUCH_SLOP) {
       clearTimeout(pending.timer); // moved before the hold: it's a scroll
       pending = null;
+      setPressing(null);
     }
   };
 
   const onPointerUp = () => {
+    setPressing(null);
     if (pending) {
       clearTimeout(pending.timer);
       pending = null;
@@ -420,16 +519,26 @@ export function Timeline(props: {
   };
 
   const onPointerCancel = () => {
+    setPressing(null);
     if (pending) {
       clearTimeout(pending.timer);
       pending = null;
     }
   };
 
+  /** Moves arrive faster than frames (120Hz touch, coalesced events): the
+   *  ghost follows every one, the layout work runs once a frame. */
+  let moveRaf = 0;
   function dragMove(e: PointerEvent): void {
     if (!drag()) return;
     last = { x: e.clientX, y: e.clientY };
-    update();
+    moveGhost();
+    if (!moveRaf) {
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        update();
+      });
+    }
   }
 
   function dragUp(e: PointerEvent): void {
@@ -534,6 +643,61 @@ export function Timeline(props: {
     if (pending) clearTimeout(pending.timer);
   });
 
+  // Escape closes the drawer; with an armed to-do it disarms first
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (drawerOpen()) setDrawerOpen(false);
+      else if (armed()) setArmed(null);
+    };
+    document.addEventListener('keydown', onKey);
+    onCleanup(() => document.removeEventListener('keydown', onKey));
+  });
+
+  const openDrawer = () => {
+    haptic('tick');
+    setDrawerTucked(false);
+    setDrawerOpen(true);
+  };
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  };
+  /** Drag the drawer down by its grip to put it away. */
+  const drawerGrip = (el: HTMLElement) => {
+    const sheet = () => el.closest<HTMLElement>('.tl-drawer');
+    const cleanup = createPan(el, {
+      axis: 'y',
+      canStart: () => tryClaim('sheet'),
+      onStart: () => {
+        const s = sheet();
+        if (s) s.style.transition = 'none';
+      },
+      onMove: (_dx, dy) => {
+        const s = sheet();
+        if (s) s.style.transform = `translate3d(0, ${Math.max(0, dy)}px, 0)`;
+      },
+      onEnd: (_vx, vy, _dx, dy) => {
+        release('sheet');
+        const s = sheet();
+        if (s) {
+          s.style.transition = '';
+          s.style.transform = '';
+        }
+        if (vy > 500 || dy > 120) closeDrawer();
+      },
+      onCancel: () => {
+        release('sheet');
+        const s = sheet();
+        if (s) {
+          s.style.transition = '';
+          s.style.transform = '';
+        }
+      },
+    });
+    onCleanup(cleanup);
+  };
+
   // --------------------------------------------------------------- alerts --
   const dayAlerts = createMemo(() => {
     const all = tasksWithAlertsOn(props.tasks, props.dates, defaultAlert());
@@ -576,6 +740,18 @@ export function Timeline(props: {
       <div ref={stickyEl} data-testid="tl-sticky" style={{ position: 'sticky', top: '0', 'z-index': '5', background: 'var(--bg-list)' }}>
       {/* Toolbar: push mode and running late */}
       <div data-tl-nodrag style={{ display: 'flex', gap: '6px', padding: '4px 16px 8px', 'flex-wrap': 'wrap', 'align-items': 'center' }}>
+        <Show when={trayTasks().length > 0}>
+          <button
+            class="pressable tl-unsched-btn"
+            data-testid="tl-unscheduled"
+            aria-expanded={drawerOpen()}
+            onClick={openDrawer}
+          >
+            Unscheduled
+            <span class="tl-unsched-count">{trayTasks().length}</span>
+            <Icon name="chevron-down" size={12} color="var(--text-secondary)" />
+          </button>
+        </Show>
         <button
           data-testid="tl-push"
           aria-pressed={pushMode()}
@@ -604,50 +780,23 @@ export function Timeline(props: {
         </Show>
       </div>
 
-      {/* Unscheduled tray */}
-      <Show when={trayTasks().length > 0}>
-        <div data-testid="tl-tray" style={{ padding: '0 0 8px' }}>
-          <div style={{ display: 'flex', 'align-items': 'baseline', gap: '8px', padding: '0 16px 6px' }}>
-            <span style={{ 'font-size': 'calc(13px * var(--ts))', 'font-weight': 'var(--fw-700)', color: 'var(--text-secondary)' }}>
-              Unscheduled · {trayTasks().length}
+      {/* A to-do picked from the drawer, waiting for a time */}
+      <Show when={armed() ? taskById().get(armed()!) : undefined}>
+        {(t) => (
+          <div data-tl-nodrag data-testid="tl-armed" class="rise tl-armed-bar">
+            <Icon name="clock" size={14} />
+            <span style={{ flex: '1', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>
+              Tap a time for “{t().title || 'New To-Do'}”
             </span>
-            <span style={{ 'font-size': 'calc(12px * var(--ts))', color: 'var(--text-tertiary)' }}>
-              {armed() ? 'now tap a time on the grid' : 'drag onto the grid, or tap then tap a time'}
-            </span>
+            <button
+              class="pressable"
+              onClick={() => setArmed(null)}
+              style={{ padding: '4px 10px', 'border-radius': '999px', background: 'var(--bg-card)', color: 'var(--text)', 'font-weight': 'var(--fw-600)' }}
+            >
+              Cancel
+            </button>
           </div>
-          <div style={{ display: 'flex', gap: '6px', 'overflow-x': 'auto', padding: '0 16px 2px', 'touch-action': 'pan-x' }}>
-            <For each={trayTasks()}>
-              {(t) => (
-                <div
-                  data-tl-chip={t.id}
-                  data-testid="tl-chip"
-                  role="button"
-                  aria-pressed={armed() === t.id}
-                  onClick={() => {
-                    if (suppressClick) return;
-                    haptic('tick');
-                    setArmed(armed() === t.id ? null : t.id);
-                  }}
-                  style={{
-                    display: 'inline-flex', 'align-items': 'center', gap: '6px', 'flex-shrink': '0',
-                    padding: '6px 12px', 'border-radius': '999px', 'font-size': 'calc(14px * var(--ts))', 'font-weight': 'var(--fw-500)',
-                    'max-width': '220px', cursor: 'grab',
-                    background: armed() === t.id ? 'var(--blue)' : 'var(--bg-card)',
-                    color: armed() === t.id ? 'var(--text-invert)' : 'var(--text)',
-                    'box-shadow': 'var(--shadow-card)',
-                    opacity: drag()?.kind === 'tray' && (drag() as { taskId: string }).taskId === t.id ? '0.4' : '1',
-                  }}
-                >
-                  <Show when={isMit(t, today())}>
-                    <Icon name="star" size={11} color={armed() === t.id ? 'currentColor' : 'var(--yellow-deep)'} />
-                  </Show>
-                  <span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{t.title || 'New To-Do'}</span>
-                  <span style={{ 'font-size': 'calc(12px * var(--ts))', opacity: '0.7', 'font-variant-numeric': 'tabular-nums' }}>{taskDuration(t)}m</span>
-                </div>
-              )}
-            </For>
-          </div>
-        </div>
+        )}
       </Show>
 
       {/* Day headers */}
@@ -774,7 +923,27 @@ export function Timeline(props: {
                 )}
               </Key>
 
-              {/* New block being drawn, or a tray to-do hovering here */}
+              {/* A to-do from the drawer hovering here, or just dropped */}
+              <Show when={traySpan(drag(), landing(), date)}>
+                {(p) => (
+                  <div data-testid="tl-ghost" class="tl-drop" style={{
+                    position: 'absolute', left: '2px', right: '2px', top: `${p().span.startMin * PX_PER_MIN}px`,
+                    height: `${Math.max(18, (p().span.endMin - p().span.startMin) * PX_PER_MIN - 2)}px`,
+                    'border-radius': '6px', 'border-left': '3px solid var(--blue)',
+                    background: 'color-mix(in srgb, var(--blue) 22%, var(--bg-card))',
+                    'box-shadow': p().landed ? 'none' : 'var(--shadow-drag)',
+                    'font-size': 'calc(12px * var(--ts))', color: 'var(--text)', padding: '3px 6px',
+                    'pointer-events': 'none', 'z-index': '4', overflow: 'hidden',
+                  }}>
+                    <div style={{ 'font-weight': 'var(--fw-600)', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{p().title}</div>
+                    <div style={{ 'font-size': 'calc(11px * var(--ts))', color: 'var(--blue)', 'font-weight': 'var(--fw-600)', 'font-variant-numeric': 'tabular-nums' }}>
+                      {formatRange(p().span.startMin, p().span.endMin)}
+                    </div>
+                  </div>
+                )}
+              </Show>
+
+              {/* New block being drawn */}
               <Show when={ghostSpan(drag(), date)}>
                 {(span) => (
                   <div data-testid="tl-ghost" style={{
@@ -803,21 +972,120 @@ export function Timeline(props: {
         </For>
       </div>
 
-      <Show when={ghost()}>
-        {(g) => (
+      {/* The card under the finger while a drawer to-do is carried */}
+      <Show when={drag()?.kind === 'tray' ? (drag() as { title: string }).title : null}>
+        {(title) => (
           <Portal>
-            <div style={{
-              position: 'fixed', left: '0', top: '0', 'z-index': '130', 'pointer-events': 'none',
-              transform: `translate3d(${g().x - 40}px, ${g().y - 36}px, 0)`,
-              padding: '6px 12px', 'border-radius': '999px', background: 'var(--blue)', color: '#fff',
-              'font-size': 'calc(14px * var(--ts))', 'font-weight': 'var(--fw-600)', 'box-shadow': 'var(--shadow-card)', 'max-width': '200px',
-              overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap',
-            }}>
-              {g().title}
+            <div ref={(el) => { ghostEl = el; moveGhost(); }} class="tl-ghost" data-testid="tl-carry">
+              <span class="tl-ghost-inner">{title()}</span>
             </div>
           </Portal>
         )}
       </Show>
+
+      {/* Unscheduled drawer */}
+      <Portal>
+        <div
+          class="tl-drawer-backdrop"
+          onClick={closeDrawer}
+          style={{
+            opacity: drawerOpen() && !drawerTucked() ? '1' : '0',
+            'pointer-events': drawerOpen() && !drawerTucked() ? 'auto' : 'none',
+          }}
+        />
+        <div
+          class="tl-drawer"
+          classList={{ 'tl-drawer-open': drawerOpen() && !drawerTucked() }}
+          data-testid="tl-tray"
+          role="dialog"
+          aria-label="Unscheduled to-dos"
+          aria-hidden={!drawerOpen()}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <div class="tl-drawer-grip" ref={drawerGrip}><div /></div>
+          <div class="tl-drawer-head" ref={drawerGrip}>
+            <span style={{ 'font-size': 'calc(18px * var(--ts))', 'font-weight': 'var(--fw-700)' }}>Unscheduled</span>
+            <span style={{ 'font-size': 'calc(13px * var(--ts))', color: 'var(--text-tertiary)', flex: '1' }}>
+              {trayFiltered().length === trayTasks().length ? trayTasks().length : `${trayFiltered().length} of ${trayTasks().length}`}
+            </span>
+            <button
+              class="pressable"
+              aria-label="Close"
+              onClick={closeDrawer}
+              style={{ padding: '6px', 'border-radius': '50%', background: 'var(--bg-inset)', color: 'var(--text-secondary)', display: 'flex' }}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+          <label class="tl-drawer-search">
+            <Icon name="search" size={16} />
+            <input
+              ref={(el) => (searchEl = el)}
+              data-testid="tl-tray-search"
+              type="search"
+              placeholder="Search unscheduled"
+              enterkeyhint="search"
+              value={query()}
+              onInput={(e) => setQuery(e.currentTarget.value)}
+            />
+            <Show when={query()}>
+              <button aria-label="Clear search" onClick={() => { setQuery(''); searchEl?.focus(); }} style={{ display: 'flex', color: 'var(--text-tertiary)' }}>
+                <Icon name="close" size={14} />
+              </button>
+            </Show>
+          </label>
+          <div style={{ 'font-size': 'calc(12px * var(--ts))', color: 'var(--text-tertiary)', padding: '0 20px 4px', flex: 'none' }}>
+            Hold and drag onto the grid, or tap and then tap a time
+          </div>
+          <div class="tl-drawer-list">
+            <For each={trayGroups()}>
+              {(g) => (
+                <>
+                  <div class="tl-drawer-group">{g.label} · {g.tasks.length}</div>
+                  <For each={g.tasks}>
+                    {(t) => (
+                      <div
+                        data-tl-chip={t.id}
+                        data-testid="tl-chip"
+                        role="button"
+                        aria-pressed={armed() === t.id}
+                        class="tl-item"
+                        classList={{
+                          'tl-item-pressing': pressing() === t.id,
+                          'tl-item-lifted': drag()?.kind === 'tray' && (drag() as { taskId: string }).taskId === t.id,
+                          'tl-item-armed': armed() === t.id,
+                        }}
+                        onClick={() => {
+                          if (suppressClick) return;
+                          haptic('tick');
+                          setArmed(t.id);
+                          closeDrawer();
+                        }}
+                      >
+                        <Show when={isMit(t, today())} fallback={<span style={{ width: '10px', height: '10px', 'border-radius': '50%', border: '1.5px solid var(--check-border)', flex: 'none' }} />}>
+                          <Icon name="star" size={12} color="var(--yellow-deep)" />
+                        </Show>
+                        <span class="tl-item-title">{t.title || 'New To-Do'}</span>
+                        <span class="tl-item-len">{taskDuration(t)}m</span>
+                        <span class="tl-item-grip"><Icon name="grip" size={14} /></span>
+                      </div>
+                    )}
+                  </For>
+                </>
+              )}
+            </For>
+            <Show when={trayFiltered().length === 0}>
+              <div style={{ 'text-align': 'center', padding: '28px 0', color: 'var(--text-tertiary)', 'font-size': 'calc(14px * var(--ts))' }}>
+                {query() ? `Nothing matches “${query()}”` : 'Everything has a time'}
+              </div>
+            </Show>
+          </div>
+        </div>
+      </Portal>
 
       <Show when={sheetEvent() ? eventById().get(sheetEvent()!) : undefined}>
         {(e) => <EventSheet event={e()} onClose={() => setSheetEvent(null)} />}
@@ -837,9 +1105,17 @@ export function Timeline(props: {
 }
 
 function ghostSpan(d: DragState | null, date: DateStr): Span | null {
-  if (!d) return null;
-  if (d.kind === 'create' && d.date === date) return d.span;
-  if (d.kind === 'tray' && d.date === date) return d.span;
+  if (d?.kind === 'create' && d.date === date) return d.span;
+  return null;
+}
+
+function traySpan(
+  d: DragState | null,
+  landing: { title: string; date: DateStr; span: Span } | null,
+  date: DateStr,
+): { title: string; span: Span; landed: boolean } | null {
+  if (d?.kind === 'tray' && d.date === date && d.span) return { title: d.title, span: d.span, landed: false };
+  if (!d && landing && landing.date === date) return { title: landing.title, span: landing.span, landed: true };
   return null;
 }
 
@@ -883,6 +1159,7 @@ function BlockView(props: {
       data-kind={b().kind}
       data-title={b().title}
       class="tl-block"
+      classList={{ 'tl-block-dragging': props.dragging }}
       style={{
         position: 'absolute',
         top: `${b().startMin * PX_PER_MIN}px`,

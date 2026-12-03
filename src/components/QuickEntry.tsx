@@ -1,7 +1,9 @@
 import { createMemo, createSignal, Show, type JSX } from 'solid-js';
+import { nanoid } from 'nanoid';
 import { FullScreenSheet } from '../ui/FullScreenSheet';
 import { Icon } from '../ui/Icon';
 import { TagPill } from '../ui/TagPill';
+import { Sheet, SheetTitle } from '../ui/Sheet';
 import { AutoTextarea, SyncedInput } from '../ui/TextField';
 import { haptic } from '../app/motion';
 import { quickEntry, setQuickEntry, type QuickEntryState } from '../app/uiState';
@@ -16,17 +18,23 @@ import { currentDate } from '../app/currentDate';
 import { addDays, formatRelative } from '../domain/dates';
 import type { ChecklistItem, DateStr } from '../db/models';
 import {
-  WhenSheet, DeadlineSheet, DestinationSheet, destinationOptions,
+  DeadlineSheet, DestinationSheet, MonthGrid, destinationOptions,
 } from './Pickers';
 import { ChecklistEditor } from './ChecklistEditor';
 import { hasShortSyntax, parseShortSyntax } from '../domain/shortSyntax';
 import { formatDuration } from '../domain/timeTracking';
 
-type SubSheet = 'when' | 'deadline' | 'dest' | null;
+type SubSheet = 'date' | 'deadline' | 'dest' | null;
 
 /** The Magic-Plus / toolbar quick entry: a near-full-height compose panel that
  *  tracks the keyboard, so the title, notes and checklist are all visible and
- *  editable at once instead of fighting over ~100px above the keyboard. */
+ *  editable at once instead of fighting over ~100px above the keyboard.
+ *
+ *  Every new to-do starts on Today. A segmented Today · Tomorrow · date row
+ *  sits right above the keyboard, so re-planning is one tap that never closes
+ *  it; the calendar segment opens a month grid for any other day. Notes and
+ *  the checklist are always laid out, with a live "add a sub-item" field at
+ *  the end of the list, so nothing has to be revealed first. */
 export function QuickEntry(): JSX.Element {
   return (
     <Show when={quickEntry()} keyed>
@@ -35,27 +43,32 @@ export function QuickEntry(): JSX.Element {
   );
 }
 
+/** Keeps focus (and the iOS keyboard) where it is when a control is tapped. */
+const keepFocus = (e: PointerEvent) => e.preventDefault();
+
 function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
   const init = props.init;
   const [title, setTitle] = createSignal('');
   const [notes, setNotes] = createSignal('');
   const [checklist, setChecklist] = createSignal<ChecklistItem[]>([]);
-  const [showChecklist, setShowChecklist] = createSignal(false);
+  const [draft, setDraft] = createSignal('');
   const [tagDraft, setTagDraft] = createSignal('');
   const [showTagInput, setShowTagInput] = createSignal(false);
   const [tagIds, setTagIds] = createSignal<string[]>([]);
-  const [startDate, setStartDate] = createSignal<DateStr | null>(init.startDate ?? null);
+  // Today unless the caller brought a day (a timeline slot, an Upcoming date)
+  const [startDate, setStartDate] = createSignal<DateStr | null>(init.startDate ?? currentDate());
   const [evening, setEvening] = createSignal(init.evening ?? false);
-  const [bucket, setBucket] = createSignal<'inbox' | 'anytime' | 'someday'>(
-    init.destination.bucket ?? (init.destination.projectId || init.destination.areaId ? 'anytime' : 'inbox'),
-  );
+  // A dated to-do is never in the Inbox; picking Inbox (or No date) undates it
+  const [bucket, setBucket] = createSignal<'inbox' | 'anytime' | 'someday'>('anytime');
   const [deadline, setDeadline] = createSignal<DateStr | null>(null);
   const [dest, setDest] = createSignal<TaskDestination>(init.destination);
   const [sub, setSub] = createSignal<SubSheet>(null);
   /** Natural-language parsing for this entry; "Keep as text" turns it off. */
   const [natural, setNatural] = createSignal(true);
 
+  let titleEl: HTMLTextAreaElement | undefined;
   let notesEl: HTMLTextAreaElement | undefined;
+  let draftEl: HTMLInputElement | undefined;
 
   const tags = createLiveQuery(() => db.tags.toArray(), []);
   const projects = createLiveQuery(() => db.projects.toArray(), []);
@@ -70,18 +83,28 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
   };
 
   const applyWhen = (when: When) => {
+    const dated = () => { if (bucket() !== 'anytime') setBucket('anytime'); };
     switch (when.type) {
-      case 'today': setStartDate(currentDate()); setEvening(false); if (bucket() !== 'anytime') setBucket('anytime'); break;
-      case 'evening': setStartDate(currentDate()); setEvening(true); if (bucket() !== 'anytime') setBucket('anytime'); break;
-      case 'date': setStartDate(when.date); setEvening(false); setBucket('anytime'); break;
+      case 'today': case 'morning': case 'afternoon':
+        setStartDate(currentDate()); setEvening(false); dated(); break;
+      case 'evening': setStartDate(currentDate()); setEvening(true); dated(); break;
+      case 'date': setStartDate(when.date); setEvening(false); dated(); break;
       case 'someday': setStartDate(null); setEvening(false); setBucket('someday'); break;
       case 'anytime': setStartDate(null); setEvening(false); setBucket('anytime'); break;
-      case 'clear': setStartDate(null); setEvening(false); break;
+      case 'clear': setStartDate(null); setEvening(false); if (bucket() === 'someday') setBucket('anytime'); break;
     }
   };
 
+  /** The checklist as it will be saved: typed rows plus a half-typed one. */
+  const finalChecklist = (): ChecklistItem[] => {
+    const rows = checklist().filter((c) => c.title.trim() !== '');
+    const d = (draftEl?.value ?? draft()).trim();
+    return d ? [...rows, { id: nanoid(), title: d, completed: false }] : rows;
+  };
+
   const save = async () => {
-    if (!title().trim() && !notes().trim() && checklist().length === 0) {
+    const items = finalChecklist();
+    if (!title().trim() && !notes().trim() && items.length === 0) {
       close();
       return;
     }
@@ -126,7 +149,7 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
     const id = await createTask({
       title: (nat?.title || parsed.title) || title().trim(),
       notes: notes(),
-      checklist: checklist().filter((c) => c.title.trim() !== ''),
+      checklist: items,
       tagIds: finalTags,
       startDate: sd,
       evening: ev,
@@ -149,61 +172,84 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
     const d = dest();
     if (d.projectId) return projects().find((p) => p.id === d.projectId)?.title ?? 'Project';
     if (d.areaId) return areas().find((a) => a.id === d.areaId)?.title ?? 'Area';
-    if (bucket() === 'someday') return 'Someday';
-    if (d.bucket === 'inbox' || bucket() === 'inbox') return 'Inbox';
-    return 'Anytime';
+    if (bucket() === 'inbox') return 'Inbox';
+    return 'No project';
   });
+  const destIcon = (): JSX.Element => {
+    const d = dest();
+    if (d.projectId) return <Icon name="pie" size={15} color="var(--blue)" />;
+    if (d.areaId) return <Icon name="hexagon" size={15} color="var(--teal)" />;
+    if (bucket() === 'inbox') return <Icon name="inbox" size={15} color="var(--blue)" />;
+    return <Icon name="layers" size={15} color="var(--text-secondary)" />;
+  };
 
   const slot = () => {
     const m = init.startTime && startDate() === (init.startDate ?? null) ? parseHHMM(init.startTime) : null;
-    return m === null ? '' : ` ${formatRange(m, Math.min(1440, m + (init.durationMin ?? DEFAULT_BLOCK_MIN)))}`;
+    return m === null ? '' : formatRange(m, Math.min(1440, m + (init.durationMin ?? DEFAULT_BLOCK_MIN)));
   };
-  const whenChip = createMemo(() => {
-    if (startDate() && startDate()! <= currentDate()) return (evening() ? 'This Evening' : 'Today') + slot();
-    if (startDate()) return formatRelative(startDate()!, currentDate()) + slot();
-    if (bucket() === 'someday') return 'Someday';
-    return null;
+
+  // ------------------------------------------------------------ date row --
+  const tomorrow = () => addDays(currentDate(), 1);
+  /** 0 Today · 1 Tomorrow · 2 another day (or Someday) · -1 no date. */
+  const segment = createMemo(() => {
+    const sd = startDate();
+    if (sd && sd <= currentDate()) return 0;
+    if (sd === tomorrow()) return 1;
+    if (sd || bucket() === 'someday') return 2;
+    return -1;
   });
+  const pickLabel = createMemo(() => {
+    const sd = startDate();
+    if (segment() === 2) return sd ? formatRelative(sd, currentDate()) : 'Someday';
+    return 'Date';
+  });
+
+  const segBtn = (
+    idx: number,
+    testid: string,
+    label: () => string,
+    icon: () => JSX.Element,
+    onTap: () => void,
+    aria?: string,
+  ) => (
+    <button
+      data-testid={testid}
+      aria-pressed={segment() === idx}
+      aria-label={aria}
+      onPointerDown={keepFocus}
+      onClick={() => {
+        haptic('tick');
+        onTap();
+      }}
+      class="qe-seg"
+      classList={{ 'qe-seg-on': segment() === idx }}
+    >
+      {icon()}
+      <span class="qe-seg-label">{label()}</span>
+    </button>
+  );
+
+  /** Pickers that list choices close the keyboard first, so their whole grid
+   *  is on screen instead of half of it hiding behind the keys. */
+  const openSub = (s: SubSheet) => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setSub(s);
+  };
 
   /** Toolbar buttons act on pointerdown-prevented taps: the default would move
    *  focus off the textarea, and on iOS that collapses the keyboard mid-entry. */
-  const toolbarBtn = (icon: JSX.Element, label: string, active: boolean, onTap: () => void) => (
+  const toolbarBtn = (icon: JSX.Element, label: string, active: () => boolean, onTap: () => void) => (
     <button
-      class="pressable"
-      onPointerDown={(e) => e.preventDefault()}
+      class="pressable qe-tool"
+      classList={{ 'qe-tool-on': active() }}
+      onPointerDown={keepFocus}
       onClick={() => {
         haptic('tick');
         onTap();
       }}
       aria-label={label}
-      style={{
-        padding: '10px 11px',
-        color: active ? 'var(--blue)' : 'var(--text-secondary)',
-        display: 'flex',
-        transition: 'color 160ms ease-out',
-      }}
     >
       {icon}
-    </button>
-  );
-
-  const chip = (onClick: () => void, children: JSX.Element, color?: string) => (
-    <button
-      class="pressable"
-      onClick={onClick}
-      style={{
-        display: 'inline-flex',
-        'align-items': 'center',
-        gap: '5px',
-        padding: '4px 11px',
-        'border-radius': '999px',
-        background: 'var(--bg-inset)',
-        'font-size': 'calc(13px * var(--ts))',
-        'font-weight': 'var(--fw-500)',
-        color: color ?? 'var(--text)',
-      }}
-    >
-      {children}
     </button>
   );
 
@@ -216,84 +262,63 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
     if (!tagIds().includes(id)) setTagIds([...tagIds(), id]);
   };
 
-  const revealChecklist = () => {
-    setShowChecklist(true);
-    queueMicrotask(() => {
-      document.querySelector<HTMLElement>('[data-quick-entry] input[data-checklist-id]')?.focus();
-    });
+  // ------------------------------------------------------------ checklist --
+  const commitDraft = () => {
+    const v = (draftEl?.value ?? '').trim();
+    if (!v) return false;
+    setChecklist([...checklist(), { id: nanoid(), title: v, completed: false }]);
+    if (draftEl) draftEl.value = '';
+    setDraft('');
+    haptic('tick');
+    return true;
   };
+  const focusDraft = () => draftEl?.focus();
+  const focusNotesEnd = () => {
+    if (!notesEl) return;
+    notesEl.focus();
+    const n = notesEl.value.length;
+    notesEl.setSelectionRange(n, n);
+  };
+  const doneCount = () => checklist().filter((c) => c.completed).length;
 
   return (
     <>
       <FullScreenSheet onClose={close} label="New To-Do">
         {/* Header ---------------------------------------------------------- */}
-        <div
-          style={{
-            display: 'flex',
-            'align-items': 'center',
-            gap: '8px',
-            padding: '6px 12px 8px',
-            'border-bottom': '1px solid var(--separator)',
-            flex: 'none',
-          }}
-        >
+        <div class="qe-header">
+          <button class="pressable qe-cancel" onClick={close}>Cancel</button>
+          <div class="qe-header-title">New To-Do</div>
           <button
-            class="pressable"
-            onClick={close}
-            style={{ color: 'var(--text-secondary)', 'font-size': 'calc(16px * var(--ts))', padding: '8px 6px' }}
-          >
-            Cancel
-          </button>
-          <div style={{ flex: '1' }} />
-          <button
-            class="pressable"
+            class="pressable qe-save"
+            classList={{ 'qe-save-ready': title().trim() !== '' }}
             data-testid="quick-entry-save"
-            onPointerDown={(e) => e.preventDefault()}
+            onPointerDown={keepFocus}
             onClick={() => void save()}
-            style={{
-              background: 'var(--blue)',
-              color: '#fff',
-              'font-weight': 'var(--fw-600)',
-              'font-size': 'calc(15px * var(--ts))',
-              padding: '8px 18px',
-              'border-radius': '999px',
-            }}
           >
             Save
           </button>
         </div>
 
         {/* Body ------------------------------------------------------------ */}
-        <div
-          data-quick-entry
-          style={{
-            flex: '1',
-            'min-height': '0',
-            'overflow-y': 'auto',
-            'overscroll-behavior': 'contain',
-            '-webkit-overflow-scrolling': 'touch',
-            padding: '14px 18px 18px',
-          }}
-        >
-          <AutoTextarea
-            value={title()}
-            onInput={setTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                void save();
-              }
-            }}
-            placeholder="New To-Do"
-            enterkeyhint="done"
-            autofocus
-            style={{
-              'font-size': 'calc(20px * var(--ts))',
-              'font-weight': 'var(--fw-600)',
-              'line-height': 'calc(1.3 * var(--lh))',
-              padding: '2px 0 10px',
-            }}
-          />
+        <div data-quick-entry class="qe-body">
+          <div class="qe-title-row">
+            <span class="qe-title-check" aria-hidden="true" />
+            <AutoTextarea
+              ref={(el) => (titleEl = el)}
+              value={title()}
+              onInput={setTitle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void save();
+                }
+              }}
+              placeholder="New To-Do"
+              enterkeyhint="done"
+              autofocus
+              class="qe-title"
+            />
+          </div>
 
           <TokenSuggestions
             title={title()}
@@ -318,7 +343,7 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
               const natBits = () => (natural() ? nat().recognised : []);
               return (
                 <Show when={bits().length + nat().recognised.length > 0}>
-                  <div style={{ display: 'flex', 'align-items': 'baseline', gap: '10px', padding: '0 0 8px', 'flex-wrap': 'wrap' }}>
+                  <div style={{ display: 'flex', 'align-items': 'baseline', gap: '10px', padding: '0 0 8px 32px', 'flex-wrap': 'wrap' }}>
                     <div data-testid="short-syntax-preview" style={{ 'font-size': 'calc(13px * var(--ts))', color: 'var(--blue)', 'font-weight': 'var(--fw-500)', flex: '1', 'min-width': '0' }}>
                       {[...bits(), ...natBits()].join('  ·  ') || 'Kept as text'}
                     </div>
@@ -326,7 +351,7 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
                       <button
                         data-testid="nl-toggle"
                         aria-pressed={!natural()}
-                        onPointerDown={(e) => e.preventDefault()}
+                        onPointerDown={keepFocus}
                         onClick={() => setNatural(!natural())}
                         style={{ 'font-size': 'calc(12px * var(--ts))', 'font-weight': 'var(--fw-600)', color: 'var(--text-secondary)', padding: '2px 0' }}
                       >
@@ -339,36 +364,19 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
             })()}
           </Show>
 
-          <Show when={tagIds().length > 0 || whenChip() || deadline()}>
-            <div class="rise" style={{ display: 'flex', gap: '7px', 'flex-wrap': 'wrap', padding: '2px 0 10px' }}>
-              <Show when={whenChip()}>
-                {chip(() => setSub('when'), (
-                  <>
-                    <Show
-                      when={whenChip() === 'This Evening'}
-                      fallback={<Icon name={whenChip() === 'Someday' ? 'archive' : 'star'} size={13} color={whenChip() === 'Someday' ? 'var(--tan)' : 'var(--yellow)'} />}
-                    >
-                      <Icon name="moon" size={13} color="var(--purple)" />
-                    </Show>
-                    {whenChip()}
-                  </>
-                ))}
-              </Show>
-              <Show when={whenChip() === 'Today'}>
-                <button
-                  onClick={() => applyWhen({ type: 'date', date: addDays(currentDate(), 1) })}
-                  style={{ display: 'inline-flex', 'align-items': 'center', gap: '5px', padding: '3px 10px', 'border-radius': '999px', background: 'var(--bg-inset)', 'font-size': 'calc(13px * var(--ts))', 'font-weight': 'var(--fw-500)', color: 'var(--text-secondary)' }}
-                >
-                  Tomorrow
-                </button>
+          <Show when={tagIds().length > 0 || deadline() || slot()}>
+            <div class="rise qe-chips">
+              <Show when={slot()}>
+                <span class="qe-chip" data-testid="qe-slot">
+                  <Icon name="clock" size={13} color="var(--blue)" />
+                  {slot()}
+                </span>
               </Show>
               <Show when={deadline()}>
-                {chip(() => setSub('deadline'), (
-                  <>
-                    <Icon name="flag" size={13} color="var(--red)" />
-                    {formatRelative(deadline()!, currentDate())}
-                  </>
-                ))}
+                <button class="pressable qe-chip" onClick={() => openSub('deadline')}>
+                  <Icon name="flag" size={13} color="var(--red)" />
+                  Due {formatRelative(deadline()!, currentDate())}
+                </button>
               </Show>
               {tagIds().map((id) => {
                 const tag = tags().find((t) => t.id === id);
@@ -380,7 +388,7 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
           </Show>
 
           <Show when={showTagInput()}>
-            <div class="rise" style={{ display: 'flex', gap: '8px', padding: '0 0 10px' }}>
+            <div class="rise" style={{ display: 'flex', gap: '8px', padding: '0 0 10px 32px' }}>
               <SyncedInput
                 value={tagDraft()}
                 onInput={setTagDraft}
@@ -394,70 +402,129 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
             </div>
           </Show>
 
-          {/* Notes is always present — the whole point of the taller panel. */}
-          <AutoTextarea
-            ref={(el) => (notesEl = el)}
-            class="notes-type"
-            value={notes()}
-            onInput={setNotes}
-            placeholder="Notes"
-            rows={3}
-            style={{ 'font-size': 'calc(16px * var(--ts))', 'line-height': 'calc(1.5 * var(--lh))', 'min-height': '88px', padding: '2px 0' }}
-          />
+          {/* Notes: always there, and the whole empty area below the content
+              also lands in it, so there is no small target to hunt for. */}
+          <div class="qe-notes-wrap">
+            <AutoTextarea
+              ref={(el) => (notesEl = el)}
+              class="notes-type qe-notes"
+              value={notes()}
+              onInput={setNotes}
+              placeholder="Notes"
+              rows={2}
+            />
+          </div>
 
-          <Show when={showChecklist() || checklist().length > 0}>
-            <div class="rise" style={{ 'padding-top': '8px', 'border-top': '1px solid var(--separator)', 'margin-top': '10px' }}>
-              <ChecklistEditor items={checklist()} onChange={setChecklist} />
+          {/* Checklist: rows, then a live field for the next sub-item. Return
+              adds it and stays put, so a list is typed in one go. */}
+          <div class="qe-checklist" data-testid="qe-checklist">
+            <div class="qe-checklist-head">
+              <Icon name="checklist" size={14} />
+              <span>Checklist</span>
+              <Show when={checklist().length > 0}>
+                <span class="qe-count">{doneCount()}/{checklist().length}</span>
+              </Show>
             </div>
-          </Show>
+            <ChecklistEditor
+              items={checklist()}
+              onChange={setChecklist}
+              hideAdd
+              onExitEnd={focusDraft}
+            />
+            <label class="qe-add-row">
+              <span class="qe-add-dot" aria-hidden="true">
+                <Icon name="plus" size={11} strokeWidth={2.6} />
+              </span>
+              <input
+                ref={(el) => (draftEl = el)}
+                data-testid="qe-checklist-new"
+                class="qe-add-input"
+                placeholder={checklist().length ? 'Add another' : 'Add a sub-item'}
+                enterkeyhint="next"
+                onInput={(e) => setDraft(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitDraft();
+                  } else if (e.key === 'Backspace' && e.currentTarget.value === '') {
+                    const last = checklist()[checklist().length - 1];
+                    if (last) {
+                      e.preventDefault();
+                      document.querySelector<HTMLInputElement>(`input[data-checklist-id="${last.id}"]`)?.focus();
+                    }
+                  }
+                }}
+                onBlur={() => commitDraft()}
+              />
+            </label>
+          </div>
+
+          <div class="qe-filler" onClick={focusNotesEnd} />
         </div>
 
-        {/* Destination + toolbar ------------------------------------------- */}
-        <div style={{ flex: 'none', 'border-top': '1px solid var(--separator)' }}>
-          <button
-            class="pressable"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => setSub('dest')}
-            style={{
-              display: 'flex',
-              'align-items': 'center',
-              gap: '8px',
-              width: '100%',
-              padding: '11px 18px',
-              'font-size': 'calc(15px * var(--ts))',
-              'text-align': 'left',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <span style={{ flex: '1' }}>List</span>
-            <span style={{ color: 'var(--text)', 'font-weight': 'var(--fw-500)' }}>{destLabel()}</span>
-            <Icon name="chevron-right" size={13} />
-          </button>
+        {/* Date row + list + tools ------------------------------------------- */}
+        <div class="qe-dock">
+          <div class="qe-segs" role="group" aria-label="When">
+            <div
+              class="qe-seg-pill"
+              style={{
+                transform: `translateX(${Math.max(0, segment()) * 100}%)`,
+                opacity: segment() < 0 ? '0' : '1',
+              }}
+            />
+            {segBtn(0, 'qe-when-today',
+              () => (evening() && segment() === 0 ? 'Tonight' : 'Today'),
+              () => (evening() && segment() === 0
+                ? <Icon name="moon" size={15} color="var(--purple)" />
+                : <Icon name="star" size={15} color="var(--yellow)" />),
+              () => applyWhen({ type: 'today' }))}
+            {segBtn(1, 'qe-when-tomorrow',
+              () => 'Tomorrow',
+              () => <Icon name="sunrise" size={15} color="var(--yellow-deep)" />,
+              () => applyWhen({ type: 'date', date: tomorrow() }))}
+            {segBtn(2, 'qe-when-pick',
+              pickLabel,
+              () => (segment() === 2 && !startDate()
+                ? <Icon name="archive" size={15} color="var(--tan)" />
+                : <Icon name="calendar" size={15} color="var(--red)" />),
+              () => openSub('date'),
+              'When')}
+          </div>
 
-          <div
-            style={{
-              display: 'flex',
-              'align-items': 'center',
-              'justify-content': 'space-around',
-              'border-top': '1px solid var(--separator)',
-              padding: '2px 6px',
-              'padding-bottom': 'calc(2px + var(--safe-bottom))',
-            }}
-          >
-            {toolbarBtn(<Icon name="calendar" size={21} />, 'When', !!whenChip(), () => setSub('when'))}
-            {toolbarBtn(<Icon name="flag" size={21} />, 'Deadline', !!deadline(), () => setSub('deadline'))}
-            {toolbarBtn(<Icon name="tag" size={21} />, 'Tags', tagIds().length > 0, () => setShowTagInput(!showTagInput()))}
-            {toolbarBtn(<Icon name="checklist" size={21} />, 'Checklist', checklist().length > 0, revealChecklist)}
-            {toolbarBtn(<Icon name="notes" size={21} />, 'Notes', notes() !== '', () => notesEl?.focus())}
+          <div class="qe-toolbar">
+            <button
+              class="pressable qe-list"
+              data-testid="qe-list"
+              aria-label={`List: ${destLabel()}`}
+              onPointerDown={keepFocus}
+              onClick={() => openSub('dest')}
+            >
+              {destIcon()}
+              <span class="qe-list-label">{destLabel()}</span>
+              <Icon name="chevron-down" size={12} />
+            </button>
+            <div style={{ flex: '1' }} />
+            {toolbarBtn(<Icon name="flag" size={20} />, 'Deadline', () => !!deadline(), () => openSub('deadline'))}
+            {toolbarBtn(<Icon name="tag" size={20} />, 'Tags', () => tagIds().length > 0 || showTagInput(), () => setShowTagInput(!showTagInput()))}
+            {toolbarBtn(<Icon name="checklist" size={20} />, 'Checklist', () => checklist().length > 0, focusDraft)}
+            {toolbarBtn(<Icon name="notes" size={20} />, 'Notes', () => notes() !== '', focusNotesEnd)}
           </div>
         </div>
       </FullScreenSheet>
 
-      <Show when={sub() === 'when'}>
-        <WhenSheet
-          current={{ startDate: startDate(), evening: evening(), bucket: bucket() }}
-          onPick={applyWhen}
-          onClose={() => setSub(null)}
+      <Show when={sub() === 'date'}>
+        <DateSheet
+          startDate={startDate()}
+          evening={evening()}
+          someday={bucket() === 'someday'}
+          onPick={(w) => {
+            applyWhen(w);
+            haptic('tick');
+          }}
+          onClose={() => {
+            setSub(null);
+            titleEl && !title() && titleEl.focus();
+          }}
         />
       </Show>
       <Show when={sub() === 'deadline'}>
@@ -474,13 +541,64 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
             : !dest().projectId && !dest().areaId && bucket() !== 'inbox'}
           onPick={(d) => {
             setDest(d);
-            if (d.bucket === 'inbox') setBucket('inbox');
-            else if (bucket() === 'inbox') setBucket('anytime');
+            if (d.bucket === 'inbox') {
+              // The Inbox holds what is not planned yet
+              setBucket('inbox');
+              setStartDate(null);
+              setEvening(false);
+            } else if (bucket() === 'inbox') setBucket('anytime');
           }}
           onClose={() => setSub(null)}
         />
       </Show>
     </>
+  );
+}
+
+/** The calendar behind the date segment: a month grid first, since picking a
+ *  day is why it was opened, then the few choices that aren't a day. */
+function DateSheet(props: {
+  startDate: DateStr | null;
+  evening: boolean;
+  someday: boolean;
+  onPick: (when: When) => void;
+  onClose: () => void;
+}): JSX.Element {
+  let closeSheet: (() => void) | null = null;
+  const pick = (w: When) => {
+    props.onPick(w);
+    // Let the selection show for a beat, then slide away
+    setTimeout(() => (closeSheet ? closeSheet() : props.onClose()), 140);
+  };
+  const today = () => currentDate();
+  const quick = (label: string, testid: string, icon: JSX.Element, on: boolean, w: When) => (
+    <button
+      class="pressable qe-date-quick"
+      classList={{ 'qe-date-quick-on': on }}
+      data-testid={testid}
+      onClick={() => pick(w)}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+  return (
+    <Sheet onClose={props.onClose} dragAnywhere closeRef={(fn) => (closeSheet = fn)}>
+      <SheetTitle>Choose a day</SheetTitle>
+      <div data-testid="qe-date-sheet">
+        <MonthGrid
+          selected={props.startDate && !props.evening ? (props.startDate < today() ? today() : props.startDate) : null}
+          initialMonth={props.startDate && props.startDate > today() ? props.startDate.slice(0, 7) : undefined}
+          onSelect={(d) => pick(d <= today() ? { type: 'today' } : { type: 'date', date: d })}
+        />
+        <div class="qe-date-quicks">
+          {quick('Tonight', 'qe-date-tonight', <Icon name="moon" size={15} color="var(--purple)" />, props.evening, { type: 'evening' })}
+          {quick('Someday', 'qe-date-someday', <Icon name="archive" size={15} color="var(--tan)" />, props.someday, { type: 'someday' })}
+          {quick('No date', 'qe-date-none', <Icon name="close" size={14} color="var(--text-secondary)" />, !props.startDate && !props.someday, { type: 'clear' })}
+        </div>
+      </div>
+      <div style={{ height: '10px' }} />
+    </Sheet>
   );
 }
 
