@@ -33,7 +33,7 @@ async function holdDrag(page: Page, from: { x: number; y: number }, to: { x: num
 
 const blockStarts = (page: Page) =>
   currentScreen(page).locator('[data-kind="task"]').evaluateAll((els) =>
-    els.map((e) => `${(e as HTMLElement).dataset.title}@${Math.round(parseFloat((e as HTMLElement).style.top) / 1.2)}`));
+    els.map((e) => `${(e as HTMLElement).dataset.title}@${(e as HTMLElement).dataset.startMin}`));
 
 test('Today timeline: place from the tray, move, undo, push the rest', async ({ page }) => {
   await loadSeeded(page);

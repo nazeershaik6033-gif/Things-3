@@ -930,7 +930,7 @@ export function Timeline(props: {
               <Show when={traySpan(drag(), landing(), date)}>
                 {(p) => (
                   <div data-testid="tl-ghost" class="tl-drop" style={{
-                    position: 'absolute', left: '2px', right: '2px', top: `${p().span.startMin * PX_PER_MIN}px`,
+                    position: 'absolute', left: '2px', right: '2px', top: '0', translate: `0 ${p().span.startMin * PX_PER_MIN}px`,
                     height: `${Math.max(18, (p().span.endMin - p().span.startMin) * PX_PER_MIN - 2)}px`,
                     'border-radius': '6px', 'border-left': '3px solid var(--blue)',
                     background: 'color-mix(in srgb, var(--blue) 22%, var(--bg-card))',
@@ -1161,11 +1161,15 @@ function BlockView(props: {
       data-testid="tl-block"
       data-kind={b().kind}
       data-title={b().title}
+      data-start-min={b().startMin}
       class="tl-block"
       classList={{ 'tl-block-dragging': props.dragging }}
       style={{
         position: 'absolute',
-        top: `${b().startMin * PX_PER_MIN}px`,
+        // Placed with `translate`, not `top`: moving between snap steps then
+        // glides on the compositor instead of re-laying the column out
+        top: '0',
+        translate: `0 ${b().startMin * PX_PER_MIN}px`,
         height: `${height()}px`,
         left: `calc(${(props.col / props.cols) * 100}% + 2px)`,
         width: `calc(${100 / props.cols}% - 4px)`,
