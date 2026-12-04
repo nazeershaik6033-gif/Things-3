@@ -1,13 +1,19 @@
 import {
-  createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX,
+  createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, useContext, type JSX,
 } from 'solid-js';
-import type { Task } from '../db/models';
+import { ScreenKeyContext } from '../app/screenContext';
+import type { ChecklistItem, Task } from '../db/models';
 import { db } from '../db/db';
 import { createLiveQuery } from '../db/liveQuery';
-import { trashTask, updateTask, completeTask, reopenTask } from '../db/mutations';
-import { expandedTaskId, setExpandedTaskId, addGrace, removeGrace } from '../app/uiState';
+import { trashTask, updateTask, toggleMit, setTaskEnergy } from '../db/mutations';
+import { toggleComplete } from '../app/completion';
+import { isMit } from '../domain/focus';
+import { openSprint, showToast } from '../app/focusState';
+import { expandedTaskId, setExpandedTaskId } from '../app/uiState';
 import { currentDate } from '../app/currentDate';
-import { formatDeadline, formatRelative } from '../domain/dates';
+import { formatDeadline, formatRelative, todayStr } from '../domain/dates';
+import { buildReminderIcs } from '../domain/ics';
+import { googleCalendarEventUrl } from '../domain/googleCal';
 import { Checkbox } from '../ui/Checkbox';
 import { Icon } from '../ui/Icon';
 import { TagPill } from '../ui/TagPill';
@@ -15,19 +21,164 @@ import { MarkdownView } from './MarkdownView';
 import { ChecklistEditor } from './ChecklistEditor';
 import { WhenPicker, DeadlinePicker, TagPicker, MovePicker } from './Pickers';
 import { TaskRow, type TaskRowContext } from './TaskRow';
+import { AutoTextarea, autosize } from '../ui/TextField';
+import { haptic, reduceMotion } from '../app/motion';
+import { createSpring, SPRING } from '../gestures/springs';
+import { EstimatePicker, RepeatPicker, TimeChips } from './TimeControls';
+import { stopTracking, trackingTaskId } from '../app/timeTracking';
+import { describeRule } from '../domain/repeat';
+import { createReactiveLiveQuery } from '../db/liveQuery';
+import { undoable } from '../app/undo';
+import { AlertsPanel, RepeatExtras, TimeChip, TimePicker } from './PlannerControls';
+import { StageChips, WaitsChip, WaitsForPicker } from './WorkflowControls';
+import { formatClock, parseHHMM } from '../domain/timeline';
 
-function autosize(el: HTMLTextAreaElement): void {
-  el.style.height = 'auto';
-  el.style.height = `${el.scrollHeight}px`;
+type PickerKind = 'when' | 'deadline' | 'tags' | 'move' | 'remind' | 'estimate' | 'repeat' | 'time' | 'waits' | null;
+
+/** Date+time picker that downloads a one-event .ics with an alarm —
+ *  opening it on iOS adds a Calendar alert (web apps can't write to the
+ *  native Reminders app directly). */
+function RemindPicker(props: { task: Task; onClose: () => void }): JSX.Element {
+  const today = todayStr();
+  const initialDate = props.task.startDate && props.task.startDate >= today ? props.task.startDate : today;
+  const [date, setDate] = createSignal(initialDate);
+  const [time, setTime] = createSignal(props.task.reminderTime ?? '09:00');
+
+  const addToGoogle = () => {
+    void updateTask(props.task.id, { reminderTime: time() });
+    window.open(
+      googleCalendarEventUrl({
+        title: props.task.title || 'Reminder',
+        date: date(),
+        time: time(),
+        details: props.task.notes || undefined,
+      }),
+      '_blank',
+    );
+    props.onClose();
+  };
+
+  const download = () => {
+    void updateTask(props.task.id, { reminderTime: time() });
+    const ics = buildReminderIcs({
+      title: props.task.title || 'Reminder',
+      notes: props.task.notes,
+      date: date(),
+      time: time(),
+    });
+    const blob = new Blob([ics], { type: 'text/calendar' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `reminder-${date()}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+    props.onClose();
+  };
+
+  const inputStyle = {
+    padding: '10px 12px',
+    'border-radius': '10px',
+    background: 'var(--bg-inset)',
+    color: 'var(--text)',
+    'font-size': 'calc(16px * var(--ts))',
+    border: 'none',
+    'color-scheme': 'inherit',
+  } as const;
+
+  return (
+    <div
+      data-testid="remind-picker"
+      style={{
+        display: 'flex',
+        'flex-direction': 'column',
+        gap: '10px',
+        padding: '10px 4px 6px',
+        'border-top': '1px solid var(--separator)',
+        'margin-top': '6px',
+      }}
+    >
+      <AlertsPanel task={props.task} />
+      <div style={{ 'font-size': 'calc(12px * var(--ts))', 'font-weight': 'var(--fw-700)', color: 'var(--text-secondary)' }}>Or remind me at another time</div>
+      <div style={{ display: 'flex', gap: '8px' }}>
+        <input
+          type="date"
+          value={date()}
+          min={today}
+          onInput={(e) => setDate(e.currentTarget.value)}
+          data-testid="remind-date"
+          style={{ ...inputStyle, flex: '1' }}
+        />
+        <input
+          type="time"
+          value={time()}
+          onInput={(e) => setTime(e.currentTarget.value)}
+          data-testid="remind-time"
+          style={inputStyle}
+        />
+      </div>
+      <div style={{ display: 'flex', gap: '14px', 'align-items': 'center' }}>
+        <button
+          onClick={download}
+          data-testid="remind-download"
+          style={{
+            display: 'inline-flex',
+            'align-items': 'center',
+            gap: '6px',
+            padding: '9px 16px',
+            'border-radius': '10px',
+            background: 'var(--blue)',
+            color: '#fff',
+            'font-size': 'calc(15px * var(--ts))',
+            'font-weight': 'var(--fw-600)',
+          }}
+        >
+          <Icon name="bell" size={16} />
+          Apple Calendar
+        </button>
+        <button
+          onClick={addToGoogle}
+          data-testid="remind-google"
+          style={{
+            display: 'inline-flex',
+            'align-items': 'center',
+            gap: '6px',
+            padding: '9px 16px',
+            'border-radius': '10px',
+            background: 'var(--bg-inset)',
+            color: 'var(--text)',
+            'font-size': 'calc(15px * var(--ts))',
+            'font-weight': 'var(--fw-600)',
+          }}
+        >
+          Google Calendar
+        </button>
+        <button onClick={props.onClose} style={{ color: 'var(--text-secondary)', 'font-size': 'calc(15px * var(--ts))' }}>
+          Cancel
+        </button>
+      </div>
+      <div style={{ 'font-size': 'calc(12px * var(--ts))', color: 'var(--text-tertiary)', 'line-height': 'calc(1.45 * var(--lh))' }}>
+        Apple: downloads an event file — open it and tap Add for an iPhone
+        alert. Google: opens Google Calendar pre-filled — save there and set
+        its reminder; the event also shows in this app's Calendar.
+      </div>
+    </div>
+  );
 }
 
-type PickerKind = 'when' | 'deadline' | 'tags' | 'move' | null;
-
-/** The expanded inline editor — Things' signature interaction. */
-function TaskCard(props: { task: Task }): JSX.Element {
+/** The expanded inline editor — Things' signature interaction. Also opened
+ *  in a sheet from the timeline, which passes `onCollapse` to close it. */
+export function TaskCard(props: { task: Task; onCollapse?: () => void; inSheet?: boolean }): JSX.Element {
   const t = () => props.task;
   const [picker, setPicker] = createSignal<PickerKind>(null);
   const [editingNotes, setEditingNotes] = createSignal(false);
+  // The card owns the checklist while it is open, exactly as it already
+  // buffers title and notes. Routing every keystroke through Dexie and back
+  // meant a new row only existed a round-trip later — too late for the focus
+  // call to land inside the tap that created it, so iOS never raised the
+  // keyboard and the caret went nowhere.
+  const [checklist, setChecklist] = createSignal<ChecklistItem[]>(props.task.checklist);
   let titleEl!: HTMLTextAreaElement;
   let notesEl: HTMLTextAreaElement | undefined;
 
@@ -35,6 +186,11 @@ function TaskCard(props: { task: Task }): JSX.Element {
   const projects = createLiveQuery(() => db.projects.toArray(), []);
   const areas = createLiveQuery(() => db.areas.toArray(), []);
   const allTasks = createLiveQuery(() => db.tasks.toArray(), []);
+  const repeatCfg = createReactiveLiveQuery(
+    () => props.task.repeatTemplateId,
+    async (id) => (id ? ((await db.repeatCfgs.get(id)) ?? null) : null),
+    null,
+  );
 
   // Debounced writes: title/notes buffer locally, flush on pause or collapse
   let pendingPatch: Partial<Task> = {};
@@ -56,10 +212,10 @@ function TaskCard(props: { task: Task }): JSX.Element {
   const collapse = () => {
     flush();
     setExpandedTaskId(null);
+    props.onCollapse?.();
   };
 
   onMount(() => {
-    autosize(titleEl);
     if (t().title === '') titleEl.focus();
   });
 
@@ -68,15 +224,46 @@ function TaskCard(props: { task: Task }): JSX.Element {
   );
 
   const whenLabel = () => {
-    if (t().startDate && t().startDate! <= currentDate()) return t().evening ? 'This Evening' : 'Today';
+    if (t().startDate && t().startDate! <= currentDate()) {
+      if (t().evening) return 'Tonight';
+      if (t().reminderTime === 'morning') return 'Morning';
+      if (t().reminderTime === 'afternoon') return 'Afternoon';
+      return 'Today';
+    }
     if (t().startDate) return formatRelative(t().startDate!, currentDate());
     if (t().bucket === 'someday') return 'Someday';
     return null;
   };
 
+  const focusChip = (active: boolean, icon: JSX.Element, label: string, testid: string, onClick: () => void) => (
+    <button
+      data-testid={testid}
+      aria-pressed={active}
+      onClick={onClick}
+      style={{
+        display: 'inline-flex',
+        'align-items': 'center',
+        gap: '4px',
+        padding: '4px 10px',
+        'border-radius': '999px',
+        'font-size': 'calc(13px * var(--ts))',
+        'font-weight': 'var(--fw-600)',
+        background: active ? 'var(--blue)' : 'var(--bg-inset)',
+        color: active ? 'var(--text-invert)' : 'var(--text)',
+      }}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+
   const actionButton = (icon: JSX.Element, label: string, onClick: () => void) => (
     <button
-      onClick={onClick}
+      class="pressable"
+      onClick={() => {
+        haptic('tick');
+        onClick();
+      }}
       aria-label={label}
       style={{
         padding: '10px',
@@ -109,27 +296,15 @@ function TaskCard(props: { task: Task }): JSX.Element {
           <Checkbox
             checked={t().status !== 'open'}
             canceled={t().status === 'canceled'}
-            onToggle={() => {
-              if (t().status === 'open') {
-                void completeTask(t().id);
-                addGrace(t().id);
-              } else {
-                void reopenTask(t().id);
-                removeGrace(t().id);
-              }
-            }}
+            onToggle={() => toggleComplete(t())}
           />
         </div>
-        <textarea
-          ref={titleEl}
+        <AutoTextarea
+          ref={(el) => (titleEl = el)}
           value={t().title}
           placeholder="New To-Do"
-          rows={1}
           enterkeyhint="done"
-          onInput={(e) => {
-            autosize(e.currentTarget);
-            queueWrite({ title: e.currentTarget.value });
-          }}
+          onInput={(v) => queueWrite({ title: v })}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -138,10 +313,10 @@ function TaskCard(props: { task: Task }): JSX.Element {
           }}
           style={{
             flex: '1',
-            'font-size': '17px',
-            'font-weight': '500',
-            'line-height': '1.35',
-            overflow: 'hidden',
+            'min-width': '0',
+            'font-size': 'calc(17px * var(--ts))',
+            'font-weight': 'var(--fw-500)',
+            'line-height': 'calc(1.35 * var(--lh))',
           }}
         />
       </div>
@@ -165,46 +340,46 @@ function TaskCard(props: { task: Task }): JSX.Element {
             >
               <Show
                 when={t().notes}
-                fallback={<span style={{ color: 'var(--text-tertiary)', 'font-size': '15px' }}>Notes</span>}
+                fallback={<span class="notes-type" style={{ color: 'var(--text-tertiary)', 'font-size': 'calc(15px * var(--ts))' }}>Notes</span>}
               >
                 <MarkdownView source={t().notes} />
               </Show>
             </div>
           }
         >
-          <textarea
-            ref={notesEl}
+          <AutoTextarea
+            ref={(el) => (notesEl = el)}
+            class="notes-type"
             value={t().notes}
             placeholder="Notes"
             rows={2}
-            onInput={(e) => {
-              autosize(e.currentTarget);
-              queueWrite({ notes: e.currentTarget.value });
-            }}
+            onInput={(v) => queueWrite({ notes: v })}
             onBlur={() => {
               flush();
               setEditingNotes(false);
             }}
             style={{
-              width: '100%',
-              'font-size': '15px',
-              'line-height': '1.45',
-              overflow: 'hidden',
+              'font-size': 'calc(15px * var(--ts))',
+              'line-height': 'calc(1.45 * var(--lh))',
               padding: '4px 0',
             }}
           />
         </Show>
 
-        <Show when={t().checklist.length > 0 || expandedTaskId() === t().id}>
+        <Show when={checklist().length > 0 || expandedTaskId() === t().id || props.inSheet}>
           <ChecklistEditor
-            items={t().checklist}
-            onChange={(items) => void updateTask(t().id, { checklist: items })}
+            items={checklist()}
+            onChange={(items) => {
+              setChecklist(items);
+              queueWrite({ checklist: items });
+            }}
           />
         </Show>
 
         <div style={{ display: 'flex', gap: '8px', 'flex-wrap': 'wrap', padding: '8px 0 4px' }}>
           <Show when={whenLabel()}>
             <button
+              class="pressable"
               onClick={() => setPicker('when')}
               style={{
                 display: 'inline-flex',
@@ -214,14 +389,21 @@ function TaskCard(props: { task: Task }): JSX.Element {
                 'border-radius': '999px',
                 background: 'var(--bg-inset)',
                 color: 'var(--text)',
-                'font-size': '13px',
-                'font-weight': '500',
+                'font-size': 'calc(13px * var(--ts))',
+                'font-weight': 'var(--fw-500)',
               }}
             >
-              <Show
-                when={whenLabel() === 'This Evening'}
-                fallback={<Icon name={whenLabel() === 'Someday' ? 'archive' : 'star'} size={13} color={whenLabel() === 'Someday' ? 'var(--tan)' : 'var(--yellow)'} />}
-              >
+              <Show when={whenLabel() === 'Tonight'} fallback={
+                <Show when={whenLabel() === 'Morning'} fallback={
+                  <Show when={whenLabel() === 'Afternoon'} fallback={
+                    <Icon name={whenLabel() === 'Someday' ? 'archive' : 'star'} size={13} color={whenLabel() === 'Someday' ? 'var(--tan)' : 'var(--yellow)'} />
+                  }>
+                    <Icon name="sun" size={13} color="var(--yellow)" />
+                  </Show>
+                }>
+                  <Icon name="sunrise" size={13} color="var(--yellow)" />
+                </Show>
+              }>
                 <Icon name="moon" size={13} color="var(--purple)" />
               </Show>
               {whenLabel()}
@@ -229,6 +411,7 @@ function TaskCard(props: { task: Task }): JSX.Element {
           </Show>
           <Show when={t().deadline}>
             <button
+              class="pressable"
               onClick={() => setPicker('deadline')}
               style={{
                 display: 'inline-flex',
@@ -238,12 +421,12 @@ function TaskCard(props: { task: Task }): JSX.Element {
                 'border-radius': '999px',
                 background: 'var(--bg-inset)',
                 color: t().deadline! < currentDate() ? 'var(--red)' : 'var(--text)',
-                'font-size': '13px',
-                'font-weight': '500',
+                'font-size': 'calc(13px * var(--ts))',
+                'font-weight': 'var(--fw-500)',
               }}
             >
               <Icon name="flag" size={13} color="var(--red)" />
-              {formatDeadline(t().deadline!, currentDate())}
+              {formatDeadline(t().deadline!, currentDate())}{parseHHMM(t().deadlineTime) !== null ? ` · ${formatClock(parseHHMM(t().deadlineTime)!)}` : ''}
             </button>
           </Show>
           {taskTags().map((tag) => (
@@ -253,6 +436,66 @@ function TaskCard(props: { task: Task }): JSX.Element {
           ))}
         </div>
       </div>
+
+      {/* Focus Framework: MIT (≤3/day), energy needed, start a sprint */}
+      <div data-testid="focus-chips" style={{ display: 'flex', gap: '6px', 'flex-wrap': 'wrap', padding: '6px 0 8px 31px' }}>
+        {focusChip(
+          isMit(t(), currentDate()),
+          <Icon name="star" size={12} color={isMit(t(), currentDate()) ? 'currentColor' : 'var(--yellow-deep)'} />,
+          'MIT',
+          'chip-mit',
+          () => void toggleMit(t().id, currentDate()).then((r) => {
+            if (r === 'limit') showToast('3 MITs max — finish or drop one first');
+          }),
+        )}
+        {focusChip(
+          t().energy === 'high',
+          <Icon name="bolt" size={12} />,
+          'High energy',
+          'chip-energy-high',
+          () => void setTaskEnergy(t().id, t().energy === 'high' ? null : 'high'),
+        )}
+        {focusChip(
+          t().energy === 'low',
+          <Icon name="battery" size={12} />,
+          'Low energy',
+          'chip-energy-low',
+          () => void setTaskEnergy(t().id, t().energy === 'low' ? null : 'low'),
+        )}
+        {focusChip(
+          false,
+          <Icon name="start" size={11} color="var(--blue)" />,
+          'Focus',
+          'chip-focus',
+          () => {
+            const id = t().id;
+            collapse();
+            openSprint({ taskId: id });
+          },
+        )}
+        <StageChips task={t()} />
+        <WaitsChip task={t()} allTasks={allTasks()} active={picker() === 'waits'} onClick={() => setPicker(picker() === 'waits' ? null : 'waits')} />
+        <TimeChip task={t()} active={picker() === 'time'} onClick={() => setPicker(picker() === 'time' ? null : 'time')} />
+        <TimeChips task={t()} onEstimate={() => setPicker(picker() === 'estimate' ? null : 'estimate')} />
+        <Show when={repeatCfg()}>
+          <button
+            data-testid="chip-repeat"
+            onClick={() => setPicker('repeat')}
+            style={{
+              display: 'inline-flex', 'align-items': 'center', gap: '4px', padding: '4px 10px',
+              'border-radius': '999px', 'font-size': 'calc(13px * var(--ts))', 'font-weight': 'var(--fw-600)',
+              background: 'var(--bg-inset)', color: repeatCfg()!.paused ? 'var(--text-tertiary)' : 'var(--text)',
+            }}
+          >
+            <Icon name="repeat" size={12} color="var(--purple)" />
+            {repeatCfg()!.paused ? 'Paused · ' : ''}{describeRule(repeatCfg()!.rule)}
+          </button>
+        </Show>
+      </div>
+
+      <Show when={repeatCfg()}>
+        <RepeatExtras task={t()} onSkipped={collapse} />
+      </Show>
 
       <div
         style={{
@@ -264,10 +507,14 @@ function TaskCard(props: { task: Task }): JSX.Element {
       >
         {actionButton(<Icon name="calendar" size={20} />, 'Schedule', () => setPicker('when'))}
         {actionButton(<Icon name="flag" size={20} />, 'Deadline', () => setPicker('deadline'))}
+        {actionButton(<Icon name="bell" size={20} />, 'Remind', () => setPicker('remind'))}
+        {actionButton(<Icon name="repeat" size={20} />, 'Repeat', () => setPicker(picker() === 'repeat' ? null : 'repeat'))}
         {actionButton(<Icon name="tag" size={20} />, 'Tags', () => setPicker('tags'))}
         {actionButton(<Icon name="arrow-move" size={20} />, 'Move', () => setPicker('move'))}
         {actionButton(<Icon name="trash" size={20} />, 'Delete', () => {
-          void trashTask(t().id);
+          if (trackingTaskId() === t().id) void stopTracking();
+          const id = t().id;
+          void undoable('Delete', () => trashTask(id), 'Moved to Trash');
           collapse();
         })}
       </div>
@@ -277,6 +524,21 @@ function TaskCard(props: { task: Task }): JSX.Element {
       </Show>
       <Show when={picker() === 'deadline'}>
         <DeadlinePicker task={t()} onClose={() => setPicker(null)} />
+      </Show>
+      <Show when={picker() === 'waits'}>
+        <WaitsForPicker task={t()} onClose={() => setPicker(null)} />
+      </Show>
+      <Show when={picker() === 'time'}>
+        <TimePicker task={t()} onClose={() => setPicker(null)} />
+      </Show>
+      <Show when={picker() === 'estimate'}>
+        <EstimatePicker task={t()} onClose={() => setPicker(null)} />
+      </Show>
+      <Show when={picker() === 'repeat'}>
+        <RepeatPicker task={t()} cfg={repeatCfg()} onClose={() => setPicker(null)} />
+      </Show>
+      <Show when={picker() === 'remind'}>
+        <RemindPicker task={t()} onClose={() => setPicker(null)} />
       </Show>
       <Show when={picker() === 'tags'}>
         <TagPicker task={t()} tags={tags()} onClose={() => setPicker(null)} />
@@ -291,44 +553,69 @@ function TaskCard(props: { task: Task }): JSX.Element {
 /** Renders the row, morphing into the editing card when expanded. The
  *  height change is animated with WAAPI (one isolated, contained layout
  *  animation — everything else in the app is transform-only). */
+const mountedRows = new Map<string, number>();
+
 export function ExpandableTask(props: { task: Task; ctx: TaskRowContext }): JSX.Element {
   let wrap!: HTMLDivElement;
   let lastH = 0;
+  let heightSpring: ReturnType<typeof createSpring> | undefined;
+  let animatingHeight = false;
   const expanded = () => expandedTaskId() === props.task.id;
 
   // If the row leaves this list while expanded (scheduled away, moved),
-  // clear the expanded state so no stale backdrop lingers.
+  // clear the expanded state so no stale backdrop lingers — unless the same
+  // task re-mounted in another section of this list (e.g. ★ MIT moves it to
+  // "Most Important"), where the card should stay open.
+  const id = props.task.id;
+  const slot = `${useContext(ScreenKeyContext)}:${id}`; // per screen
+  mountedRows.set(slot, (mountedRows.get(slot) ?? 0) + 1);
   onCleanup(() => {
-    if (expandedTaskId() === props.task.id) setExpandedTaskId(null);
+    mountedRows.set(slot, (mountedRows.get(slot) ?? 1) - 1);
+    setTimeout(() => {
+      if ((mountedRows.get(slot) ?? 0) <= 0) {
+        mountedRows.delete(slot);
+        if (expandedTaskId() === id) setExpandedTaskId(null);
+      }
+    }, 0);
   });
 
   onMount(() => {
     lastH = wrap.offsetHeight;
     const ro = new ResizeObserver(() => {
-      if (wrap.getAnimations().length === 0) lastH = wrap.offsetHeight;
+      if (!animatingHeight) lastH = wrap.offsetHeight;
     });
     ro.observe(wrap);
     onCleanup(() => ro.disconnect());
   });
 
+  // Expand/collapse rides the same spring as every other surface in the app,
+  // so an expand interrupted by a collapse inherits its velocity instead of
+  // restarting a fixed-duration curve.
   createEffect(
     on(expanded, (_now, prev) => {
       if (prev === undefined) return;
       const newH = wrap.offsetHeight;
-      if (lastH !== newH) {
+      if (lastH !== newH && !reduceMotion()) {
+        if (!heightSpring) {
+          heightSpring = createSpring(lastH, (v) => (wrap.style.height = `${v}px`), SPRING.nav);
+        }
+        if (!animatingHeight) heightSpring.set(lastH);
+        animatingHeight = true;
         wrap.style.overflow = 'hidden';
-        const anim = wrap.animate(
-          [{ height: `${lastH}px` }, { height: `${newH}px` }],
-          { duration: 300, easing: 'cubic-bezier(0.32, 0.72, 0.2, 1)' },
-        );
-        anim.onfinish = () => {
-          wrap.style.overflow = '';
-          lastH = wrap.offsetHeight;
-        };
+        heightSpring.to(newH, {
+          onRest: () => {
+            animatingHeight = false;
+            wrap.style.height = '';
+            wrap.style.overflow = '';
+            lastH = wrap.offsetHeight;
+          },
+        });
       }
       lastH = newH;
     }, { defer: true }),
   );
+
+  onCleanup(() => heightSpring?.stop());
 
   return (
     <>

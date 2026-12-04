@@ -7,7 +7,9 @@ export type GestureKind =
   | 'reorder'
   | 'sheet'
   | 'magic-plus'
-  | 'edge-back';
+  | 'edge-back'
+  | 'belief-card'
+  | 'timeline';
 
 let active: GestureKind | null = null;
 

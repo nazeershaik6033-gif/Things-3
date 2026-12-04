@@ -22,6 +22,11 @@ import { MagicPlus, type MagicPlusDrop } from '../components/MagicPlus';
 import { ScreenChrome, EmptyState, MenuRow, createScheduler } from './common';
 import { TaskRow, type TaskRowContext } from '../components/TaskRow';
 import type { Task } from '../db/models';
+import { TaskKanban } from '../components/TaskKanban';
+import { SelectButton } from '../components/Selection';
+import { saveProjectAsTemplate } from '../db/workflowMutations';
+import { showToast } from '../app/focusState';
+import { projectView, setProjectView } from '../app/planner';
 
 export function ProjectScreen(props: { id: string }): JSX.Element {
   const project = createLiveQuery(async () => (await db.projects.get(props.id)) ?? null, null);
@@ -108,12 +113,13 @@ export function ProjectScreen(props: { id: string }): JSX.Element {
             placeholder="New Project"
             data-testid="project-title"
             onInput={(e) => void updateProject(props.id, { title: e.currentTarget.value })}
-            style={{ width: '100%', 'font-size': 'var(--fs-title)', 'font-weight': '700' }}
+            style={{ width: '100%', 'font-size': 'var(--fs-title)', 'font-weight': 'var(--fw-700)' }}
           />
         }
         icon={<ProgressPie progress={progress()} size={26} />}
         scrollRef={(el) => (scrollEl = el)}
-        trailing={
+        trailing={<>
+          <SelectButton />
           <button
             aria-label="Project menu"
             data-testid="project-menu"
@@ -122,11 +128,12 @@ export function ProjectScreen(props: { id: string }): JSX.Element {
           >
             <Icon name="ellipsis" size={20} />
           </button>
-        }
+        </>}
       >
         {/* Editable notes */}
         <div style={{ padding: '0 16px 6px' }}>
           <textarea
+            class="notes-type"
             value={project()!.notes}
             placeholder="Notes"
             rows={1}
@@ -135,13 +142,38 @@ export function ProjectScreen(props: { id: string }): JSX.Element {
               e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
               void updateProject(props.id, { notes: e.currentTarget.value });
             }}
-            style={{ width: '100%', 'font-size': '15px', color: 'var(--text-secondary)', overflow: 'hidden' }}
+            style={{ width: '100%', 'font-size': 'calc(15px * var(--ts))', color: 'var(--text-secondary)', overflow: 'hidden' }}
           />
         </div>
 
+        <div data-testid="project-view" style={{ display: 'flex', gap: '2px', margin: '0 16px 8px', padding: '2px', 'border-radius': '10px', background: 'var(--bg-inset)', width: 'fit-content', 'flex-wrap': 'wrap' }}>
+          {([['list', 'List'], ['board-stage', 'Board'], ['board-heading', 'By heading'], ['board-quadrant', 'By priority']] as const).map(([v, label]) => (
+            <button
+              data-testid={`project-view-${v}`}
+              aria-pressed={projectView() === v}
+              onClick={() => setProjectView(v)}
+              style={{
+                padding: '5px 11px', 'border-radius': '8px', 'font-size': 'calc(13px * var(--ts))', 'font-weight': 'var(--fw-600)',
+                background: projectView() === v ? 'var(--bg-card)' : 'transparent',
+                color: projectView() === v ? 'var(--text)' : 'var(--text-secondary)',
+                'box-shadow': projectView() === v ? 'var(--shadow-card)' : 'none',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <Show when={projectView() !== 'list'}>
+          <TaskKanban
+            tasks={tasks().filter((t) => t.projectId === props.id)}
+            group={projectView() === 'board-heading' ? 'heading' : projectView() === 'board-quadrant' ? 'quadrant' : 'stage'}
+            headings={headings()}
+            tags={tags()}
+          />
+        </Show>
         <Show
-          when={sections().sections.some((s) => s.tasks.length > 0) || headings().length > 0 || sections().loggedToday.length > 0}
-          fallback={<EmptyState icon={<ProgressPie progress={0} size={40} />} text="No to-dos yet — add the first step." />}
+          when={projectView() === 'list' && (sections().sections.some((s) => s.tasks.length > 0) || headings().length > 0 || sections().loggedToday.length > 0)}
+          fallback={<Show when={projectView() === 'list'}><EmptyState icon={<ProgressPie progress={0} size={40} />} text="No to-dos yet — add the first step." /></Show>}
         >
           <ReorderGroup onDrop={handleDrop} scrollParent={() => scrollEl ?? null}>
             <Key each={sections().sections} by={(s) => s.heading?.id ?? 'root'}>
@@ -161,7 +193,7 @@ export function ProjectScreen(props: { id: string }): JSX.Element {
                         value={section().heading!.title}
                         placeholder="Heading"
                         onInput={(e) => void updateHeading(section().heading!.id, { title: e.currentTarget.value })}
-                        style={{ flex: '1', color: 'var(--blue)', 'font-weight': '600', 'font-size': '16px' }}
+                        style={{ flex: '1', color: 'var(--blue)', 'font-weight': 'var(--fw-600)', 'font-size': 'calc(16px * var(--ts))' }}
                       />
                       <button
                         aria-label="Heading menu"
@@ -190,7 +222,7 @@ export function ProjectScreen(props: { id: string }): JSX.Element {
         <Show when={sections().loggedOlder.length > 0}>
           <button
             onClick={() => setShowLogged(!showLogged())}
-            style={{ color: 'var(--text-secondary)', 'font-size': '14px', padding: '12px 16px' }}
+            style={{ color: 'var(--text-secondary)', 'font-size': 'calc(14px * var(--ts))', padding: '12px 16px' }}
           >
             {showLogged() ? 'Hide logged items' : `Show ${sections().loggedOlder.length} logged items`}
           </button>
@@ -231,6 +263,14 @@ export function ProjectScreen(props: { id: string }): JSX.Element {
                 void completeProject(props.id, true);
                 setMenuOpen(false);
                 back();
+              }}
+            />
+            <MenuRow
+              icon={<Icon name="checklist" size={20} color="var(--blue)" />}
+              label="Save as Template"
+              onClick={() => {
+                setMenuOpen(false);
+                void saveProjectAsTemplate(props.id).then(() => showToast('Saved — start a copy from Home → + → Project from Template'));
               }}
             />
             <MenuRow

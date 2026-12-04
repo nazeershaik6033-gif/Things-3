@@ -57,6 +57,10 @@ export interface QuickEntryState {
   evening?: boolean;
   /** Insert at a specific position (Magic Plus drag). */
   orderKey?: string;
+  /** From the timeline: the slot that was pressed or drawn. Kept only while
+   *  the entry still has a day (picking Someday drops it). */
+  startTime?: string | null;
+  durationMin?: number | null;
 }
 
 const [quickEntry, setQuickEntry] = createSignal<QuickEntryState | null>(null);
@@ -64,3 +68,63 @@ export { quickEntry, setQuickEntry };
 
 const [searchOpen, setSearchOpen] = createSignal(false);
 export { searchOpen, setSearchOpen };
+
+/** Home's widget deck folds away on a quiet day. 'auto' follows that rule;
+ *  once the chevron is tapped the choice is explicit and sticks, because a
+ *  section that re-opens itself after you closed it isn't a control. Lives
+ *  here rather than in HomeScreen so it survives navigating away and back. */
+export type SectionPref = 'auto' | 'open' | 'closed';
+
+const OVERVIEW_KEY = 'clarity-home-overview';
+
+function loadOverviewPref(): SectionPref {
+  try {
+    const v = localStorage.getItem(OVERVIEW_KEY);
+    return v === 'open' || v === 'closed' ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+const [overviewPref, setOverviewPrefSignal] = createSignal<SectionPref>(loadOverviewPref());
+export { overviewPref };
+
+export function setOverviewPref(pref: SectionPref): void {
+  setOverviewPrefSignal(pref);
+  try {
+    if (pref === 'auto') localStorage.removeItem(OVERVIEW_KEY);
+    else localStorage.setItem(OVERVIEW_KEY, pref);
+  } catch {
+    // Private mode: the preference simply doesn't outlive the session.
+  }
+}
+
+/** Set when a late to-do is ticked: the sheet asks which day it was finished
+ *  before anything is written. Cleared on confirm or dismiss. */
+export interface CompletionPrompt {
+  taskId: string;
+}
+
+const [completionPrompt, setCompletionPrompt] = createSignal<CompletionPrompt | null>(null);
+export { completionPrompt, setCompletionPrompt };
+
+// ------------------------------------------------------------ multi-select --
+
+/** Multi-select (TaskNotes' task selection): null when not selecting. */
+const [selection, setSelection] = createSignal<Set<string> | null>(null);
+export { selection };
+export function startSelecting(): void {
+  setExpandedTaskId(null);
+  setSelection(new Set<string>());
+}
+export function endSelecting(): void {
+  setSelection(null);
+}
+export function toggleSelected(id: string): void {
+  const s = selection();
+  if (!s) return;
+  const next = new Set(s);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  setSelection(next);
+}

@@ -11,6 +11,9 @@ import {
   type TaskDestination, type When,
 } from '../db/mutations';
 import { projectProgress } from '../domain/smartLists';
+import { haptic } from '../app/motion';
+import { undoable } from '../app/undo';
+import { formatRelative as relDay } from '../domain/dates';
 
 function PickerRow(props: {
   icon: JSX.Element;
@@ -21,14 +24,18 @@ function PickerRow(props: {
 }): JSX.Element {
   return (
     <button
-      onClick={props.onClick}
+      class="pressable"
+      onClick={() => {
+        haptic('tick');
+        props.onClick();
+      }}
       style={{
         display: 'flex',
         'align-items': 'center',
         gap: '12px',
         width: '100%',
         padding: '11px 20px',
-        'font-size': '16px',
+        'font-size': 'calc(16px * var(--ts))',
         color: props.dim ? 'var(--text-secondary)' : 'var(--text)',
         background: props.selected ? 'var(--bg-inset)' : 'transparent',
         'text-align': 'left',
@@ -43,12 +50,20 @@ function PickerRow(props: {
   );
 }
 
-/** One swipeable month grid. Past days are dimmed but selectable. */
+/** One swipeable month grid. Past days are dimmed but selectable, unless
+ *  `disableAfter` bounds the range (the completion-date prompt can't accept a
+ *  day that hasn't happened yet). */
 export function MonthGrid(props: {
   selected: DateStr | null;
   onSelect: (d: DateStr) => void;
+  disableAfter?: DateStr;
+  /** Month to open on, as YYYY-MM. Defaults to the current month. */
+  initialMonth?: string;
 }): JSX.Element {
-  const [monthStart, setMonthStart] = createSignal<DateStr>(`${currentDate().slice(0, 7)}-01`);
+  const [monthStart, setMonthStart] = createSignal<DateStr>(
+    `${props.initialMonth ?? currentDate().slice(0, 7)}-01`,
+  );
+  const disabled = (d: DateStr) => props.disableAfter !== undefined && d > props.disableAfter;
   const weeks = createMemo(() => {
     const start = fromDateStr(monthStart());
     const firstWeekday = start.getDay();
@@ -76,7 +91,7 @@ export function MonthGrid(props: {
         <button onClick={() => shiftMonth(-1)} style={{ padding: '6px 10px', color: 'var(--blue)' }} aria-label="Previous month">
           <Icon name="chevron-left" size={17} />
         </button>
-        <span style={{ 'font-weight': '600', 'font-size': '15px' }}>
+        <span style={{ 'font-weight': 'var(--fw-600)', 'font-size': 'calc(15px * var(--ts))' }}>
           {monthName(monthStart())}{' '}
           {yearOf(monthStart()) !== yearOf(currentDate()) ? yearOf(monthStart()) : ''}
         </span>
@@ -86,24 +101,27 @@ export function MonthGrid(props: {
       </div>
       <div style={{ display: 'grid', 'grid-template-columns': 'repeat(7, 1fr)', gap: '2px', 'text-align': 'center' }}>
         <For each={['S', 'M', 'T', 'W', 'T', 'F', 'S']}>
-          {(d) => <span style={{ 'font-size': '11px', color: 'var(--text-tertiary)', 'font-weight': '600' }}>{d}</span>}
+          {(d) => <span style={{ 'font-size': 'calc(11px * var(--ts))', color: 'var(--text-tertiary)', 'font-weight': 'var(--fw-600)' }}>{d}</span>}
         </For>
         <For each={weeks().flat()}>
           {(day) => (
             <Show when={day} fallback={<span />}>
               <button
-                onClick={() => props.onSelect(day!)}
+                disabled={disabled(day!)}
+                onClick={() => !disabled(day!) && props.onSelect(day!)}
                 style={{
                   padding: '7px 0',
                   'border-radius': '50%',
-                  'font-size': '15px',
+                  'font-size': 'calc(15px * var(--ts))',
                   background: props.selected === day ? 'var(--blue)' : 'transparent',
+                  opacity: disabled(day!) ? '0.3' : '1',
+                  cursor: disabled(day!) ? 'default' : 'pointer',
                   color:
                     props.selected === day ? '#fff'
                     : day! < currentDate() ? 'var(--text-tertiary)'
                     : day === currentDate() ? 'var(--blue)'
                     : 'var(--text)',
-                  'font-weight': day === currentDate() ? '700' : '400',
+                  'font-weight': day === currentDate() ? 'var(--fw-700)' : 'var(--fw-400)',
                 }}
               >
                 {Number(day!.slice(8, 10))}
@@ -118,7 +136,7 @@ export function MonthGrid(props: {
 
 /** Value-based When sheet, shared by the task card and Quick Entry. */
 export function WhenSheet(props: {
-  current: { startDate: DateStr | null; evening: boolean; bucket: string };
+  current: { startDate: DateStr | null; evening: boolean; bucket: string; reminderTime?: string | null };
   onPick: (when: When) => void;
   onClose: () => void;
 }): JSX.Element {
@@ -126,16 +144,22 @@ export function WhenSheet(props: {
     props.onPick(when);
     props.onClose();
   };
-  const isToday = () => props.current.startDate === currentDate() && !props.current.evening;
-  const isEvening = () => props.current.startDate === currentDate() && props.current.evening;
+  const today = () => currentDate();
+  const isScheduledToday = () => props.current.startDate === today();
+  const isMorning = () => isScheduledToday() && !props.current.evening && props.current.reminderTime === 'morning';
+  const isAfternoon = () => isScheduledToday() && !props.current.evening && props.current.reminderTime === 'afternoon';
+  const isToday = () => isScheduledToday() && !props.current.evening && !props.current.reminderTime;
+  const isEvening = () => isScheduledToday() && props.current.evening;
   return (
     <Sheet onClose={props.onClose} dragAnywhere>
       <SheetTitle>When</SheetTitle>
-      <PickerRow icon={<ListIcon list="today" size={20} />} label="Today" selected={isToday()} onClick={() => pick({ type: 'today' })} />
-      <PickerRow icon={<Icon name="moon" size={20} color="var(--purple)" />} label="This Evening" selected={isEvening()} onClick={() => pick({ type: 'evening' })} />
+      <PickerRow icon={<Icon name="sunrise" size={20} color="var(--yellow)" />} label="Morning" selected={isMorning()} onClick={() => pick({ type: 'morning' })} />
+      <PickerRow icon={<Icon name="sun" size={20} color="var(--yellow)" />} label="Afternoon" selected={isAfternoon()} onClick={() => pick({ type: 'afternoon' })} />
+      <PickerRow icon={<Icon name="moon" size={20} color="var(--purple)" />} label="Tonight" selected={isEvening()} onClick={() => pick({ type: 'evening' })} />
+      <PickerRow icon={<ListIcon list="today" size={20} />} label="Today (Anytime)" selected={isToday()} onClick={() => pick({ type: 'today' })} />
       <MonthGrid
-        selected={props.current.startDate && props.current.startDate > currentDate() ? props.current.startDate : null}
-        onSelect={(d) => pick(d <= currentDate() ? { type: 'today' } : { type: 'date', date: d })}
+        selected={props.current.startDate && props.current.startDate > today() ? props.current.startDate : null}
+        onSelect={(d) => pick(d <= today() ? { type: 'today' } : { type: 'date', date: d })}
       />
       <PickerRow icon={<ListIcon list="someday" size={20} />} label="Someday" selected={props.current.bucket === 'someday'} onClick={() => pick({ type: 'someday' })} />
       <Show when={props.current.startDate || props.current.bucket === 'someday'}>
@@ -149,11 +173,24 @@ export function WhenSheet(props: {
 export function WhenPicker(props: { task: Task; onClose: () => void }): JSX.Element {
   return (
     <WhenSheet
-      current={props.task}
-      onPick={(when) => void setTaskWhen(props.task.id, when)}
+      current={{ ...props.task, reminderTime: props.task.reminderTime }}
+      onPick={(when) => void undoable('Reschedule', () => setTaskWhen(props.task.id, when), whenToast(when))}
       onClose={props.onClose}
     />
   );
+}
+
+function whenToast(when: When): string {
+  switch (when.type) {
+    case 'today': return 'Moved to Today';
+    case 'morning': return 'Moved to This Morning';
+    case 'afternoon': return 'Moved to This Afternoon';
+    case 'evening': return 'Moved to Tonight';
+    case 'date': return `Moved to ${relDay(when.date, currentDate())}`;
+    case 'someday': return 'Moved to Someday';
+    case 'anytime': return 'Moved to Anytime';
+    case 'clear': return 'Date cleared';
+  }
 }
 
 /** Value-based Deadline sheet, shared by the task card and Quick Entry. */
@@ -161,14 +198,38 @@ export function DeadlineSheet(props: {
   value: DateStr | null;
   onChange: (d: DateStr | null) => void;
   onClose: () => void;
+  /** Optional time of day on the deadline (the task card offers it). */
+  time?: string | null;
+  onTimeChange?: (t: string | null) => void;
 }): JSX.Element {
   const set = (d: DateStr | null) => {
     props.onChange(d);
     props.onClose();
   };
   return (
-    <Sheet onClose={props.onClose} dragAnywhere>
+    <Sheet onClose={props.onClose}>
       <SheetTitle>Deadline</SheetTitle>
+      <Show when={props.onTimeChange && props.value}>
+        <div style={{ display: 'flex', 'align-items': 'center', gap: '10px', padding: '0 20px 6px' }}>
+          <span style={{ flex: '1', 'font-size': 'calc(15px * var(--ts))', color: 'var(--text-secondary)' }}>Due by</span>
+          <input
+            type="time"
+            data-testid="deadline-time"
+            value={props.time ?? ''}
+            step={300}
+            onChange={(e) => props.onTimeChange!(e.currentTarget.value || null)}
+            style={{
+              padding: '8px 10px', 'border-radius': '10px', background: 'var(--bg-inset)', color: 'var(--text)',
+              'font-size': 'calc(16px * var(--ts))', border: 'none', 'color-scheme': 'inherit',
+            }}
+          />
+          <Show when={props.time}>
+            <button data-testid="deadline-time-clear" onClick={() => props.onTimeChange!(null)} style={{ color: 'var(--text-secondary)', 'font-size': 'calc(14px * var(--ts))' }}>
+              Any time
+            </button>
+          </Show>
+        </div>
+      </Show>
       <MonthGrid selected={props.value} onSelect={set} />
       <Show when={props.value}>
         <PickerRow icon={<Icon name="close" size={18} color="var(--text-secondary)" />} label="Remove Deadline" dim onClick={() => set(null)} />
@@ -182,7 +243,9 @@ export function DeadlinePicker(props: { task: Task; onClose: () => void }): JSX.
   return (
     <DeadlineSheet
       value={props.task.deadline}
-      onChange={(d) => void updateTask(props.task.id, { deadline: d })}
+      onChange={(d) => void updateTask(props.task.id, d === null ? { deadline: null, deadlineTime: null } : { deadline: d })}
+      time={props.task.deadlineTime}
+      onTimeChange={(t) => void updateTask(props.task.id, { deadlineTime: t })}
       onClose={props.onClose}
     />
   );
@@ -220,7 +283,7 @@ export function TagPicker(props: {
           )}
         </For>
         <Show when={props.tags.length === 0}>
-          <span style={{ color: 'var(--text-secondary)', 'font-size': '14px' }}>No tags yet — create one below.</span>
+          <span style={{ color: 'var(--text-secondary)', 'font-size': 'calc(14px * var(--ts))' }}>No tags yet — create one below.</span>
         </Show>
       </div>
       <div style={{ display: 'flex', gap: '8px', padding: '0 20px 16px' }}>
@@ -236,7 +299,7 @@ export function TagPicker(props: {
             background: 'var(--bg-inset)',
           }}
         />
-        <button onClick={() => void addNew()} style={{ color: 'var(--blue)', 'font-weight': '600', padding: '8px 6px' }}>
+        <button onClick={() => void addNew()} style={{ color: 'var(--blue)', 'font-weight': 'var(--fw-600)', padding: '8px 6px' }}>
           Add
         </button>
       </div>
@@ -339,7 +402,7 @@ export function MovePicker(props: {
       title="Move to"
       options={options()}
       isSelected={(dest) => destMatchesTask(dest, props.task)}
-      onPick={(dest) => void moveTask(props.task.id, dest)}
+      onPick={(dest) => void undoable('Move', () => moveTask(props.task.id, dest), 'Moved')}
       onClose={props.onClose}
     />
   );

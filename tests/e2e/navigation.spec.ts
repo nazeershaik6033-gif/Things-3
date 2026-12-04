@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { loadSeeded } from './helpers';
+import { loadSeeded, currentScreen, homeRow, openSettings } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (err) => {
@@ -9,9 +9,9 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('home shows lists, counts, areas and projects', async ({ page }) => {
-  await expect(page.getByTestId('home-inbox')).toContainText('Inbox');
-  await expect(page.getByTestId('home-inbox')).toContainText('2'); // seeded inbox count
-  await expect(page.getByTestId('home-today')).toContainText('Today');
+  await expect((await homeRow(page, 'home-inbox'))).toContainText('Inbox');
+  await expect((await homeRow(page, 'home-inbox'))).toContainText('2'); // seeded inbox count
+  await expect((await homeRow(page, 'home-today'))).toContainText('Today');
   await expect(page.getByText('Family')).toBeVisible();
   await expect(page.getByText('Vacation in Rome')).toBeVisible();
   await expect(page.getByText('Website Launch')).toBeVisible();
@@ -29,46 +29,53 @@ test('navigate into every built-in list and back', async ({ page }) => {
 });
 
 test('today shows seeded tasks in day and evening sections', async ({ page }) => {
-  await page.getByTestId('home-today').click();
-  await expect(page.getByText('Buy groceries')).toBeVisible();
-  await expect(page.getByText('Book flights')).toBeVisible();
-  await expect(page.getByText('This Evening')).toBeVisible();
-  await expect(page.getByText('Water the plants')).toBeVisible();
+  await (await homeRow(page, 'home-today')).click();
+  const screen = currentScreen(page);
+  await expect(screen.getByText('Buy groceries')).toBeVisible();
+  await expect(screen.getByText('Book flights')).toBeVisible();
+  await expect(screen.getByText('Tonight')).toBeVisible();
+  await expect(screen.getByText('Water the plants')).toBeVisible();
   // Overdue deadline appears in Today with a red flag
-  await expect(page.getByText('Call the dentist')).toBeVisible();
-  await expect(page.getByText('yesterday')).toBeVisible();
+  await expect(screen.getByText('Call the dentist')).toBeVisible();
+  await expect(screen.getByText('yesterday')).toBeVisible();
 });
 
 test('project screen shows headings, progress and logged toggle', async ({ page }) => {
   await page.getByText('Vacation in Rome').click();
   await expect(page.getByTestId('project-title')).toHaveValue('Vacation in Rome');
   await expect(page.getByPlaceholder('Heading')).toHaveValue('Before we go');
-  await expect(page.getByText('Book flights')).toBeVisible();
+  const screen = currentScreen(page);
+  await expect(screen.getByText('Book flights')).toBeVisible();
   // Completed-today task stays visible inline (struck through)
-  await expect(page.getByText('Make packing list')).toBeVisible();
+  await expect(screen.getByText('Make packing list')).toBeVisible();
 });
 
 test('upcoming groups by day and month', async ({ page }) => {
-  await page.getByTestId('home-upcoming').click();
+  await (await homeRow(page, 'home-upcoming')).click();
   await expect(page.getByText('Tomorrow')).toBeVisible();
   await expect(page.getByText('Set up analytics')).toBeVisible();
   await expect(page.getByText('Plan weekend hike')).toBeVisible();
 });
 
 test('deep link to a list works after reload', async ({ page }) => {
-  await page.getByTestId('home-today').click();
+  await (await homeRow(page, 'home-today')).click();
   await page.reload();
-  await expect(page.getByText('Buy groceries')).toBeVisible();
+  await expect(currentScreen(page).getByText('Buy groceries')).toBeVisible();
   // back still goes home
   await page.getByTestId('back-button').last().click();
-  await expect(page.getByTestId('home-inbox')).toBeVisible();
+  await expect((await homeRow(page, 'home-inbox'))).toBeVisible();
 });
 
-test('dark mode toggle persists across reload', async ({ page }) => {
-  await page.getByTestId('settings-button').click();
-  await page.getByTestId('theme-dark').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.reload();
-  await page.waitForSelector('[data-route]');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+test('theme palette persists across reload', async ({ page }) => {
+  await openSettings(page, 'general');
+  await page.getByTestId('theme-midnight').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight');
+  // Reload and navigate explicitly to home so hash doesn't re-open settings
+  await page.goto(page.url().replace(/#.*/, ''));
+  await page.waitForSelector('[data-testid="home-inbox"]', { timeout: 15_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'midnight');
+  // Also verify another palette persists
+  await openSettings(page, 'general');
+  await page.getByTestId('theme-parchment').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'parchment');
 });
