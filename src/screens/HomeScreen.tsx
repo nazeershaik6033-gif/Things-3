@@ -28,6 +28,7 @@ import { createArea, createProject } from '../db/mutations';
 import { createBoard } from '../db/boardMutations';
 import { WidgetDeck, CalendarStrip } from '../components/HomeWidgets';
 import { QuoteCard } from '../components/QuoteCard';
+import { ForYouCard } from '../components/Insights';
 import { worklogDays } from '../domain/worklog';
 import { formatDuration } from '../domain/timeTracking';
 import { liveValue, metGoal } from '../domain/counters';
@@ -606,6 +607,7 @@ export function HomeScreen(): JSX.Element {
     switch (item) {
       case 'banner': return <TodayBanner count={counts().today} next={nextTodayTitle()} />;
       case 'widgets': return <WidgetDeck events={events()} tasks={tasks()} targets={targets()} today={currentDate()} />;
+      case 'forYou': return <ForYouCard />;
       case 'calendarStrip': return <CalendarStrip events={events()} tasks={tasks()} today={currentDate()} />;
       case 'quote': return <div style={{ 'margin-bottom': '12px' }}><QuoteCard today={currentDate()} /></div>;
       case 'views': return (

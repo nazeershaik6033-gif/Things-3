@@ -416,9 +416,79 @@ One change set per phase, as before.
 - Quick Find → "Ask": local search → context → LLM answer with links to the
   rows it used.
 
+## Phase 1 as built
+
+You confirmed the plan and asked for Phase 1. Decisions taken with the
+recommended defaults: the event log is on, at most 3 suggestions show, and
+nothing leaves the device (Layer 2 starts in Phase 3).
+
+### Data (schema v13)
+
+- `taskEvents`, `insightFeedback` and `aiNotes`, as designed above. No
+  backfill: the log starts at the upgrade.
+- **Logging is automatic.** `applyOps` diffs every task op's before and after
+  image (`diffTaskEvents` in `src/domain/insights/events.ts`) and appends the
+  events as ops in the same transaction. No mutation had to change, and code
+  added later logs without remembering to.
+- What counts: created, scheduled, rescheduled, unscheduled (to no date or
+  Someday), completed, canceled, reopened, trashed, restored, stage. A date
+  change on a finished to-do is not logged: completing a repeat occurrence is
+  not postponing.
+- **Undo** (`src/db/undo.ts`) removes an action's events only if it actually
+  restored the to-do they describe, and never counts them, so "Undid…" and
+  "Undid part of…" toasts are unchanged.
+- Pruned after 365 days on start-up; backed up and restored with everything
+  else; older backups without the tables import fine.
+
+### Detectors (`src/domain/insights/`)
+
+| File | Rule | Minimum | Recency / fallback |
+|---|---|---|---|
+| `estimate.ts` | Median of tracked ÷ estimated per tag and project; quiet inside 0.8–1.25×; ratios past 0.1–10× are dropped as forgotten timers | 5 finished, tracked to-dos | 90 days; else the latest 5 within 180 days; else nothing |
+| `overcommit.ts` | Today's planned minutes (estimate, else block length, open and done today) against the median finished on past same weekdays; speaks at > 1.25× and 45 min over. Moves the least important first (Eisenhower, then bottom of Today), never an MIT, a due to-do or a timed block | 4 of the last 8 same weekdays | else 8 active days in the last 28; else nothing |
+| `stale.ts` | Open, untouched for 60 days; not Someday, not a repeat, not waiting for a future date, not due ahead | 3 to-dos | — |
+| `repeatDetect.ts` | Same normalised title (dates, numbers and punctuation stripped) finished at gaps within 25% of their median; mapped to daily / weekly / fortnightly / monthly / quarterly / yearly, else "every N days after completion" | 3 completions | Silent once two beats are missed |
+| `rank.ts` | `confidence × impact × kindWeight`; top 3. Same advice hidden 7 days after acting, 30 after "Not useful", 3 after "Later". `kindWeight = (accepted + 1) / (dismissed + 1)` over the last 20 answers, bounded 0.2–1.5 | — | — |
+
+Every insight carries a `basis` line ("Based on your last 5 Mondays") and the
+ids of the to-dos behind it.
+
+### UI
+
+<img src="for-you.png" alt="The For you card on Home: a heavy day, a chore that looks like a routine, and to-dos that have gone quiet" width="320">
+
+- **Home → For you** (`forYou` Home item, under the widgets on Tasks; can be
+  moved or hidden like any other). Up to three suggestions, each with its
+  action, **Later** and **Not useful**. Absent when there is nothing to say.
+- A saved Home layout from before this version gets the card right under
+  the widgets, not under the Trash: `normalizeLayout` now slots an item it
+  doesn't know in after the item it follows by default.
+- **Today**: a heavy-day chip under the plan strip, with **Lighten** and ×.
+- **Quiet to-dos** sheet: Keep (counts as touched), Someday, Trash, or move
+  all to Someday.
+- Actions run as one undoable action with the "accepted" answer inside it, so
+  Undo in the toast also brings the advice back.
+- **Settings → AI → Recommendations**: the on/off switch, what it does, and
+  **Forget what Clarity has learned** (clears the log, the answers and AI notes).
+
+### Tests
+
+- `tests/unit/insights.test.ts`: the event diff, helpers, and each detector
+  below its minimum, inside the "already fine" band, on stale data, on its
+  fallback, and on a clear pattern with exact wording and actions; ranking,
+  hiding and weighting.
+- `tests/unit/insightMutations.test.ts`: logging through real mutations,
+  undo with and without a conflicting edit, pruning, forgetting, the v13
+  backup round-trip and older backups, and each action.
+- `tests/unit/homeLayout.test.ts`: where a new item lands in an older layout.
+- `tests/e2e/insights.spec.ts`: history injected into IndexedDB; lighten a
+  heavy day, undo, review quiet to-dos; the Today chip; Later / Not useful;
+  forget; the switch.
+
 ## Decisions to confirm
 
-These change the plan, so they are yours to make before Phase 1:
+These change the plan. Phase 1 went ahead with the recommended answers; the
+rest still need a decision before Phase 3:
 
 1. **The event log.** It is the only way to learn postponing patterns. It
    adds a small table and a write per change. Recommended: yes.

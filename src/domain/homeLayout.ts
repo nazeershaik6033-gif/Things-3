@@ -8,7 +8,7 @@
 
 export const HOME_ITEMS = [
   // Tasks
-  'banner', 'widgets', 'inbox', 'today', 'cando', 'upcoming', 'prior', 'anytime', 'someday',
+  'banner', 'widgets', 'forYou', 'inbox', 'today', 'cando', 'upcoming', 'prior', 'anytime', 'someday',
   'projects', 'logbook', 'trash',
   // Plan
   'calendarStrip', 'planner', 'calendar', 'boards', 'note', 'review', 'views',
@@ -48,7 +48,7 @@ export const DEFAULT_LAYOUT: HomeLayout = {
       id: 'tasks',
       title: 'Tasks',
       icon: 'checklist',
-      items: ['banner', 'widgets', 'inbox', 'today', 'cando', 'upcoming', 'prior', 'anytime', 'someday', 'projects', 'logbook', 'trash'],
+      items: ['banner', 'widgets', 'forYou', 'inbox', 'today', 'cando', 'upcoming', 'prior', 'anytime', 'someday', 'projects', 'logbook', 'trash'],
     },
     {
       id: 'plan',
@@ -133,7 +133,13 @@ export function normalizeLayout(raw: unknown): HomeLayout {
   for (const it of HOME_ITEMS) {
     if (seen.has(it)) continue;
     const home = categories.find((c) => c.id === defaultCategoryOf(it)) ?? categories[0]!;
-    home.items.push(it);
+    // Land right after the item it follows by default, when that is here too,
+    // so a new block appears where it belongs rather than under the Trash.
+    const defaults = DEFAULT_LAYOUT.categories.find((c) => c.id === defaultCategoryOf(it))!.items;
+    const before = defaults.slice(0, defaults.indexOf(it)).reverse().find((p) => home.items.includes(p));
+    if (before) home.items.splice(home.items.indexOf(before) + 1, 0, it);
+    else home.items.push(it);
+    seen.add(it);
   }
   return { categories, hidden };
 }
@@ -261,6 +267,7 @@ export function tabLabel(title: string): string {
 export const ITEM_LABEL: Record<HomeItemId, string> = {
   banner: 'Today banner',
   widgets: 'Widgets (Up Next, Overdue)',
+  forYou: 'For you (recommendations)',
   inbox: 'Inbox',
   today: 'Today',
   cando: 'Can Do Now',
@@ -290,4 +297,4 @@ export const ITEM_LABEL: Record<HomeItemId, string> = {
 };
 
 /** Items drawn as a block (card, strip, list of projects) rather than a single row. */
-export const BLOCK_ITEMS = new Set<HomeItemId>(['banner', 'widgets', 'calendarStrip', 'quote', 'projects', 'views']);
+export const BLOCK_ITEMS = new Set<HomeItemId>(['banner', 'widgets', 'forYou', 'calendarStrip', 'quote', 'projects', 'views']);

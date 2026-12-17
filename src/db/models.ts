@@ -619,3 +619,50 @@ export interface DayReview {
   completedCount: number;
   finishedAt: number;
 }
+
+// ---------------------------------------------- insights (schema v13) ----
+// What happened to to-dos, and what you thought of each recommendation. The
+// insights engine (src/domain/insights) reads both; nothing here leaves the
+// device. See docs/storypad-ai-rea.md.
+
+export type TaskEventKind =
+  | 'created' | 'scheduled' | 'rescheduled' | 'unscheduled'
+  | 'completed' | 'canceled' | 'reopened' | 'trashed' | 'restored' | 'stage';
+
+/** Append-only: one thing that happened to a to-do. Derived from the write
+ *  path (`applyOps`), so every mutation logs without remembering to. */
+export interface TaskEvent {
+  id: string;
+  taskId: string;
+  at: number; // epoch ms
+  kind: TaskEventKind;
+  /** The value before, e.g. the old startDate or stage. */
+  from: string | null;
+  /** The value after. */
+  to: string | null;
+}
+
+export type InsightVerdict = 'accepted' | 'dismissed' | 'snoozed';
+
+/** Your answer to one recommendation. Kinds you keep dismissing fade, kinds
+ *  you act on rise: this is how the engine adapts to you. */
+export interface InsightFeedback {
+  id: string;
+  /** `${kind}:${subject}`, stable across days for the same advice. */
+  insightKey: string;
+  kind: string;
+  verdict: InsightVerdict;
+  at: number;
+  snoozeUntil: number | null;
+}
+
+/** A cached AI answer, asked once and read offline afterwards (the idea of
+ *  QuoteNote, generalised). Written by the coach in a later phase. */
+export interface AiNote {
+  key: string; // e.g. 'weekly:2026-W51'
+  /** Hash of what was sent; a different hash means the note is stale. */
+  inputHash: string;
+  text: string;
+  provider: string;
+  createdAt: number;
+}

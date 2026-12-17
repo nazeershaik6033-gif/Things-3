@@ -6,7 +6,7 @@ import type {
   RoutineMiss, RoutineSeen, RoutineDay,
   Belief, BeliefRating, BeliefEvidence, QuoteFavorite, QuoteNote,
   Sprint, EnergyLog, HealthDay, RepeatCfg, Counter, CounterDay, DayReview,
-  DayNote, SavedView, ProjectTemplate,
+  DayNote, SavedView, ProjectTemplate, TaskEvent, InsightFeedback, AiNote,
 } from './models';
 
 export class ClarityDB extends Dexie {
@@ -47,6 +47,9 @@ export class ClarityDB extends Dexie {
   dayNotes!: EntityTable<DayNote, 'key'>;
   savedViews!: EntityTable<SavedView, 'id'>;
   templates!: EntityTable<ProjectTemplate, 'id'>;
+  taskEvents!: EntityTable<TaskEvent, 'id'>;
+  insightFeedback!: EntityTable<InsightFeedback, 'id'>;
+  aiNotes!: EntityTable<AiNote, 'key'>;
 
   constructor(name = 'clarity') {
     super(name);
@@ -166,6 +169,14 @@ export class ClarityDB extends Dexie {
         if (t.stage === undefined) t.stage = null;
         if (t.blockedBy === undefined) t.blockedBy = [];
       });
+    });
+    // v13: insights — an append-only log of what happened to to-dos, your
+    // answers to recommendations, and cached AI notes. Three new tables, no
+    // backfill: the log starts now (see docs/storypad-ai-rea.md).
+    this.version(13).stores({
+      taskEvents: 'id, taskId, at, kind',
+      insightFeedback: 'id, insightKey, kind, at',
+      aiNotes: 'key, createdAt',
     });
   }
 }

@@ -17,6 +17,7 @@ import { push } from '../app/navigation';
 import { startHomeLayout } from '../app/homeLayout';
 import { startTextPrefs } from '../app/textPrefs';
 import { TextSettings } from '../components/TextSettings';
+import { RecommendationsSettings } from '../components/Insights';
 import { motionLevel, motionPref, setMotionPref, type MotionPref } from '../app/motion';
 import {
   SECTION_TITLE, SETTINGS_GROUPS, groupIcon, groupOfSection, groupTitle, searchSettings,
@@ -548,6 +549,10 @@ function SettingsGroupPage(props: { group: SettingsGroupId; section?: SettingsSe
             reminders (the bell) are local notifications shown while the app is open.
           </div>
         </div>
+      </Section>
+
+      <Section id="recommendations" title="Recommendations">
+        <RecommendationsSettings />
       </Section>
 
       <Section id="ai" title="AI">

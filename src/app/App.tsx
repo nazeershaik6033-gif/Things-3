@@ -8,6 +8,7 @@ import { startTheme } from './theme';
 import { startCalendarSync } from './calendar';
 import { startMotion } from './motion';
 import { startSettings } from './settings';
+import { startInsights } from './insights';
 import { startHomeLayout } from './homeLayout';
 import { startTextPrefs } from './textPrefs';
 import { startFocusClock } from './pomodoro';
@@ -110,6 +111,7 @@ export function App(): JSX.Element {
     startTheme();
     startDateTicker();
     void startSettings();
+    void startInsights();
     void startHomeLayout();
     void startTextPrefs();
     void startPlannerSettings();

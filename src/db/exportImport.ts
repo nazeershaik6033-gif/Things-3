@@ -7,7 +7,7 @@ import type {
   RoutineMiss, RoutineSeen, RoutineDay,
   Belief, BeliefRating, BeliefEvidence, QuoteFavorite, QuoteNote,
   Sprint, EnergyLog, HealthDay, RepeatCfg, Counter, CounterDay, DayReview,
-  DayNote, SavedView, ProjectTemplate,
+  DayNote, SavedView, ProjectTemplate, TaskEvent, InsightFeedback, AiNote,
 } from './models';
 
 export interface ExportFile {
@@ -61,10 +61,14 @@ export interface ExportFile {
     dayNotes?: DayNote[];
     savedViews?: SavedView[];
     templates?: ProjectTemplate[];
+    /** Added in schema 13 — the to-do event log, recommendation feedback, AI notes. */
+    taskEvents?: TaskEvent[];
+    insightFeedback?: InsightFeedback[];
+    aiNotes?: AiNote[];
   };
 }
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 const TABLES = [
   'tasks', 'projects', 'headings', 'areas', 'tags', 'settings',
@@ -76,6 +80,7 @@ const TABLES = [
   'sprints', 'energyLogs', 'healthDays',
   'repeatCfgs', 'counters', 'counterDays', 'dayReviews',
   'dayNotes', 'savedViews', 'templates',
+  'taskEvents', 'insightFeedback', 'aiNotes',
 ] as const;
 
 export async function exportData(): Promise<ExportFile> {
@@ -122,6 +127,9 @@ export async function exportData(): Promise<ExportFile> {
       dayNotes: await db.dayNotes.toArray(),
       savedViews: await db.savedViews.toArray(),
       templates: await db.templates.toArray(),
+      taskEvents: await db.taskEvents.toArray(),
+      insightFeedback: await db.insightFeedback.toArray(),
+      aiNotes: await db.aiNotes.toArray(),
     },
   };
 }
@@ -176,7 +184,10 @@ export function validateExport(json: unknown): ExportFile {
       (d.repeatCfgs !== undefined && !Array.isArray(d.repeatCfgs)) ||
       (d.counters !== undefined && !Array.isArray(d.counters)) ||
       (d.counterDays !== undefined && !Array.isArray(d.counterDays)) ||
-      (d.dayReviews !== undefined && !Array.isArray(d.dayReviews))) {
+      (d.dayReviews !== undefined && !Array.isArray(d.dayReviews)) ||
+      (d.taskEvents !== undefined && !Array.isArray(d.taskEvents)) ||
+      (d.insightFeedback !== undefined && !Array.isArray(d.insightFeedback)) ||
+      (d.aiNotes !== undefined && !Array.isArray(d.aiNotes))) {
     throw new Error('Backup file is malformed.');
   }
   for (const t of d.tasks) {
@@ -259,6 +270,9 @@ export async function importData(file: ExportFile): Promise<void> {
     await db.dayNotes.bulkPut(file.data.dayNotes ?? []);
     await db.savedViews.bulkPut(file.data.savedViews ?? []);
     await db.templates.bulkPut(file.data.templates ?? []);
+    await db.taskEvents.bulkPut(file.data.taskEvents ?? []);
+    await db.insightFeedback.bulkPut(file.data.insightFeedback ?? []);
+    await db.aiNotes.bulkPut(file.data.aiNotes ?? []);
   });
   // Nothing recorded before a replace-all import refers to rows that exist now
   clearUndo();
