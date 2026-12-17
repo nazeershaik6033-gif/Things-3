@@ -8,7 +8,7 @@ export type SettingsSectionId =
   | 'appearance' | 'text' | 'completing'
   | 'planner' | 'focus-timer' | 'time-tracking' | 'short-syntax'
   | 'google-calendar' | 'github' | 'my-routine' | 'boards'
-  | 'ai'
+  | 'recommendations' | 'ai'
   | 'backup' | 'about';
 
 export type SettingsGroupId = 'general' | 'planning' | 'integrations' | 'ai' | 'data';
@@ -28,7 +28,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'general', title: 'General', icon: 'settings', tint: '#8e8e93', sections: ['appearance', 'text', 'completing'] },
   { id: 'planning', title: 'Planner & Time', icon: 'clock', tint: '#2f7cf6', sections: ['planner', 'focus-timer', 'time-tracking', 'short-syntax'] },
   { id: 'integrations', title: 'Integrations', icon: 'link', tint: '#53b855', sections: ['google-calendar', 'github', 'my-routine', 'boards'] },
-  { id: 'ai', title: 'AI', icon: 'sparkle', tint: '#b678e0', sections: ['ai'], blurb: 'Provider, key and model for summaries' },
+  { id: 'ai', title: 'AI', icon: 'sparkle', tint: '#b678e0', sections: ['recommendations', 'ai'], blurb: 'Recommendations, and the provider for summaries' },
   { id: 'data', title: 'Data', icon: 'export', tint: '#ff9500', sections: ['backup', 'about'] },
 ];
 
@@ -44,6 +44,7 @@ export const SECTION_TITLE: Record<SettingsSectionId, string> = {
   github: 'GitHub issues',
   'my-routine': 'My Routine',
   boards: 'Boards',
+  recommendations: 'Recommendations',
   ai: 'AI',
   backup: 'Backup',
   about: 'About',
@@ -62,6 +63,7 @@ const SECTION_KEYWORDS: Record<SettingsSectionId, string> = {
   github: 'github issues import token repository',
   'my-routine': 'routine window reminders notifications feeds youtube telegram rss',
   boards: 'boards kanban trello cards',
+  recommendations: 'recommendations insights suggestions for you learn history habits estimates heavy day overcommit stale repeat forget privacy',
   ai: 'ai openrouter gemini claude key model provider digest summary',
   backup: 'backup export import json restore data',
   about: 'version storage about',

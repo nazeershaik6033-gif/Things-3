@@ -176,3 +176,24 @@ describe('settings groups', () => {
     expect(searchSettings('zzzz')).toEqual([]);
   });
 });
+
+describe('home layout: items added in a later version', () => {
+  it('slot in after the item they follow by default, not at the end', () => {
+    // A layout saved before "For you" existed
+    const saved = normalizeLayout(DEFAULT_LAYOUT);
+    saved.categories[0]!.items = saved.categories[0]!.items.filter((i) => i !== 'forYou');
+    const l = normalizeLayout(saved);
+    expect(l.categories[0]!.items.slice(0, 4)).toEqual(['banner', 'widgets', 'forYou', 'inbox']);
+    expectComplete(l);
+  });
+
+  it('go to the end when nothing before them is in that category', () => {
+    const rest = DEFAULT_LAYOUT.categories[0]!.items.filter((i) => !['banner', 'widgets', 'forYou'].includes(i));
+    const l = normalizeLayout({
+      categories: [{ id: 'tasks', title: 'Tasks', icon: 'checklist', items: rest }, ...DEFAULT_LAYOUT.categories.slice(1)],
+      hidden: ['banner', 'widgets'],
+    });
+    expect(l.categories[0]!.items).toEqual([...rest, 'forYou']);
+    expectComplete(l);
+  });
+});

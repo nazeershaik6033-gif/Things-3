@@ -31,6 +31,7 @@ A fast, beautiful to-do app for iPhone — a love letter to [Things 3](https://c
 - Day rollover at midnight moves scheduled items into Today automatically — even while the app is open
 - **Super Productivity features** (see below): per-to-do **time tracking** and **estimates**, a **break reminder**, **repeating to-dos**, a **Worklog** with CSV timesheets, **Finish Day**, **Counters**, Quick Entry **short syntax**, and **GitHub issue import**
 - **Day planner** (see below): times and lengths on to-dos, a timeline in Today and a 1/3/7-day **Planner** — drag to move, resize and draw blocks, push the rest when you run late — and **undo** for every change
+- **Recommendations from your history** (Settings → AI → Recommendations): a **For you** card on Home and a heavy-day chip on Today, worked out on the device from what you plan and finish. It spots estimates that run long, days planned heavier than you usually manage, chores worth making repeat, and to-dos that have gone quiet, and each suggestion has a one-tap, undoable action. **Not useful** makes that kind show up less. The plan, built after a study of [StoryPad](https://github.com/theachoem/storypad), is in [`docs/storypad-ai-rea.md`](docs/storypad-ai-rea.md)
 - **Focus Framework** (see below): MIT/LIT, a 5-step Focus Sprint with a visible timer, energy tracking, your Everest, a daily flowchart, a lock-screen wallpaper, and native reminders via calendar alerts
 
 ## Day planner

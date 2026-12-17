@@ -3,11 +3,13 @@ import { db } from './db';
 import type {
   Task, Project, Heading, Area, Tag, Bucket, DateStr, RoutineItem, RoutineLog,
   DailyTarget, TargetOutcome, Sprint, EnergyLog, HealthDay, SleepNight, ActivityDay, TaskAlert,
+  TaskEvent,
 } from './models';
 import { keyAtEnd, keyBetween, sortByOrderKey, needsRebalance, rebalancedKeys } from './ordering';
 import { fromDateStr, todayStr, toDateStr } from '../domain/dates';
 import { logId } from '../domain/routine';
 import { noteOps } from './undo';
+import { diffTaskEvents } from '../domain/insights/events';
 
 /** Every write flows through this module. Ops carry before/after images so an
  *  undo ring buffer can be layered on later (iteration 2) without rewrites. */
@@ -19,7 +21,8 @@ type TableName =
   | 'beliefs' | 'beliefRatings' | 'beliefEvidence' | 'quoteFavorites' | 'quoteNotes'
   | 'sprints' | 'energyLogs' | 'healthDays'
   | 'repeatCfgs' | 'counters' | 'counterDays' | 'dayReviews'
-  | 'dayNotes' | 'savedViews' | 'templates';
+  | 'dayNotes' | 'savedViews' | 'templates'
+  | 'taskEvents' | 'insightFeedback' | 'aiNotes';
 
 export interface Op {
   table: TableName;
@@ -28,8 +31,24 @@ export interface Op {
   after: unknown | null; // null = delete
 }
 
-export async function applyOps(ops: Op[]): Promise<void> {
-  if (ops.length === 0) return;
+/** Task writes also append to the event log, as ops of their own in the same
+ *  transaction, so undo can take an event back with the change that made it. */
+function withTaskEvents(ops: Op[]): Op[] {
+  const at = Date.now();
+  const events: Op[] = [];
+  for (const op of ops) {
+    if (op.table !== 'tasks') continue;
+    for (const d of diffTaskEvents(op.before as Task | null, op.after as Task | null)) {
+      const ev: TaskEvent = { id: nanoid(), taskId: op.key, at, ...d };
+      events.push({ table: 'taskEvents', key: ev.id, before: null, after: ev });
+    }
+  }
+  return events.length ? [...ops, ...events] : ops;
+}
+
+export async function applyOps(input: Op[]): Promise<void> {
+  if (input.length === 0) return;
+  const ops = withTaskEvents(input);
   const tables = [...new Set(ops.map((o) => o.table))];
   await db.transaction('rw', tables, async () => {
     for (const op of ops) {

@@ -106,10 +106,16 @@ export async function undo(id?: number): Promise<UndoResult> {
   let restored = 0;
   let skipped = 0;
   const tables = [...new Set([...rows.values()].map((r) => r.table))];
+  // Log rows (the to-do event log) aren't things you did, so they are never
+  // counted; an event goes only if the to-do it describes was put back.
+  const all = [...rows.values()];
+  const logRows = all.filter((r) => r.table === 'taskEvents');
+  const dataRows = all.filter((r) => r.table !== 'taskEvents');
+  const restoredTasks = new Set<string>();
   replaying = true;
   try {
     await db.transaction('rw', tables, async () => {
-      for (const r of rows.values()) {
+      for (const r of dataRows) {
         const table = db.table(r.table);
         const current = (await table.get(r.key)) ?? null;
         if (canonical(current) !== canonical(r.after)) {
@@ -119,6 +125,13 @@ export async function undo(id?: number): Promise<UndoResult> {
         if (r.before === null) await table.delete(r.key);
         else await table.put(r.before);
         restored++;
+        if (r.table === 'tasks') restoredTasks.add(r.key);
+      }
+      for (const r of logRows) {
+        const ev = r.after as { taskId?: string } | null;
+        if (r.before === null && ev?.taskId && restoredTasks.has(ev.taskId)) {
+          await db.table('taskEvents').delete(r.key);
+        }
       }
     });
   } finally {

@@ -32,6 +32,7 @@ import type { QuickEntryState } from '../app/uiState';
 import { isMit, MIT_LIMIT } from '../domain/focus';
 import { showToast } from '../app/focusState';
 import { TodayFocusBar } from '../components/TodayFocusBar';
+import { OvercommitChip } from '../components/Insights';
 import { push } from '../app/navigation';
 import { TodayPlanStrip } from '../components/TimeControls';
 import { Timeline } from '../components/Timeline';
@@ -282,6 +283,7 @@ export function SmartListScreen(props: { list: BuiltinList }): JSX.Element {
             tasks={[...todaySections().mit, ...todaySections().morning, ...todaySections().afternoon, ...todaySections().ungrouped, ...todaySections().tonight]}
             onFinish={() => push({ name: 'finishDay' })}
           />
+          <OvercommitChip tasks={tasks()} />
           <div data-testid="today-view" style={{ display: 'flex', gap: '2px', margin: '2px 16px 8px', padding: '2px', 'border-radius': '10px', background: 'var(--bg-inset)', width: 'fit-content' }}>
             {(['list', 'timeline', 'board'] as const).map((v) => (
               <button
