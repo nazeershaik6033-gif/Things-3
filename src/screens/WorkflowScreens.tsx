@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, Show, type JSX } from 'solid-js';
+import { WeeklyCoachCard } from '../components/Coach';
 import { db } from '../db/db';
 import { createLiveQuery, createReactiveLiveQuery } from '../db/liveQuery';
 import type { DateStr, SavedView, Task, ViewFilter } from '../db/models';
@@ -253,7 +254,10 @@ export function WeeklyReviewScreen(): JSX.Element {
       {step(6, 'Look at the week ahead', r().comingUp.length)}
       <GroupedTasks tasks={r().comingUp} groupBy="when" empty="Nothing dated in the next 7 days." compact />
 
-      {step(7, 'Write the week down', '', 'var(--purple)')}
+      {step(7, 'Hear from your coach', '', 'var(--purple)')}
+      <WeeklyCoachCard />
+
+      {step(8, 'Write the week down', '', 'var(--purple)')}
       <NoteEditor noteKey={week()} template={WEEK_TEMPLATE} placeholder="Tap to reflect on the week" />
 
       <div style={{ padding: '6px 16px 20px' }}>

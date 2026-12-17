@@ -9,6 +9,7 @@ import { startCalendarSync } from './calendar';
 import { startMotion } from './motion';
 import { startSettings } from './settings';
 import { startInsights } from './insights';
+import { startCoach } from './coach';
 import { startHomeLayout } from './homeLayout';
 import { startTextPrefs } from './textPrefs';
 import { startFocusClock } from './pomodoro';
@@ -112,6 +113,7 @@ export function App(): JSX.Element {
     startDateTicker();
     void startSettings();
     void startInsights();
+    void startCoach();
     void startHomeLayout();
     void startTextPrefs();
     void startPlannerSettings();

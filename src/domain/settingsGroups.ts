@@ -28,7 +28,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'general', title: 'General', icon: 'settings', tint: '#8e8e93', sections: ['appearance', 'text', 'completing'] },
   { id: 'planning', title: 'Planner & Time', icon: 'clock', tint: '#2f7cf6', sections: ['planner', 'focus-timer', 'time-tracking', 'short-syntax'] },
   { id: 'integrations', title: 'Integrations', icon: 'link', tint: '#53b855', sections: ['google-calendar', 'github', 'my-routine', 'boards'] },
-  { id: 'ai', title: 'AI', icon: 'sparkle', tint: '#b678e0', sections: ['recommendations', 'ai'], blurb: 'Recommendations, and the provider for summaries' },
+  { id: 'ai', title: 'AI', icon: 'sparkle', tint: '#b678e0', sections: ['recommendations', 'ai'], blurb: 'Recommendations, the coach, and the provider' },
   { id: 'data', title: 'Data', icon: 'export', tint: '#ff9500', sections: ['backup', 'about'] },
 ];
 
@@ -63,7 +63,7 @@ const SECTION_KEYWORDS: Record<SettingsSectionId, string> = {
   github: 'github issues import token repository',
   'my-routine': 'routine window reminders notifications feeds youtube telegram rss',
   boards: 'boards kanban trello cards',
-  recommendations: 'recommendations insights suggestions for you learn history habits estimates heavy day overcommit stale repeat forget privacy',
+  recommendations: 'recommendations insights suggestions for you learn history habits estimates heavy day overcommit stale repeat forget privacy coach weekly recap plan titles notes',
   ai: 'ai openrouter gemini claude key model provider digest summary',
   backup: 'backup export import json restore data',
   about: 'version storage about',

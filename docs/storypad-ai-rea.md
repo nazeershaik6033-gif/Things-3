@@ -535,6 +535,73 @@ device, all behind the same Recommendations switch.
   and a habit reminder download, a Planner suggestion scheduling a to-do,
   and the Quick Entry hint saving an estimate.
 
+## Phase 3 as built
+
+The coach: Layer 2, opt-in. You confirmed the privacy defaults: numbers only,
+with to-do titles and notes each behind their own switch, both off.
+
+### Two more detectors
+
+| File | Rule | Minimum |
+|---|---|---|
+| `target.ts` | Hit rate of Daily Targets linked to a to-do against unlinked ones (hit 1, partial ½, missed 0), last 60 days. Speaks only when linking wins by 20+ points; silent on a day whose target is already linked | 10 judged, 4 in each group |
+| `sleep.ts` | Each night (by the day you woke) against to-dos finished that day: Spearman's rank correlation ≥ 0.3, and nights under 7h (the Health card's line) average 20%+ fewer. Always worded as a correlation | 14 nights, 5 of each kind |
+
+### The coach (`src/domain/insights/coach.ts`, `src/app/coach.ts`)
+
+- **What is sent** (`buildWeekSnapshot`): the last 7 days as numbers.
+  - Totals, per weekday planned against done minutes, top tags with their
+    estimate ratio, Daily Target outcomes, sprints, the energy pattern,
+    sleep, Finish Day impact, and the For you insights.
+  - Insights whose wording names a to-do or habit (postpone, repeat,
+    throwback, habit risk) are left out unless titles are on.
+  - Titles add finished and overdue to-do titles. Notes add target
+    reflections, Finish Day notes and Daily Notes.
+- **Day plan** (`buildDaySnapshot`): today's untimed to-dos as aliases (`t1`, `t2`, …)
+  with minutes, Most Important, due today and tag names; titles only when
+  allowed. The alias map stays on the device.
+- **Replies are checked, not trusted.**
+  - `parseCoachReply` digs the JSON out of fences and chatter and needs a
+    recap and 1–3 changes; otherwise the raw text is shown.
+  - `parsePlanReply` keeps only blocks for known to-dos, once each, after now,
+    before midnight, and clear of fixed blocks and of each other. It drops
+    the rest rather than fixing them.
+- **Cached** in `aiNotes` under `weekly:<ISO week>` with a hash of what was
+  sent: reopening shows the answer without asking again, and says *your week
+  has changed since* when the data no longer matches.
+- **Providers**: through your OpenRouter or Gemini key, the answer appears in
+  the app. With the Claude app (no key), the same summary is copied and Claude
+  opens with it; nothing is sent until you send it there.
+
+### Where it shows
+
+- **Settings → AI → Recommendations**: *AI coach* (off), then *Include to-do
+  titles* (off), *Include notes and reflections* (off) and *See what will be
+  sent*, which shows the exact JSON.
+- **Weekly Review**: a new step, *Hear from your coach*: a recap, wins, a
+  pattern and up to three things to try; *What's sent?* opens the same preview.
+  With the coach off, one line points to the setting.
+- **Planner**: a *Plan* button. The proposed timetable opens in a sheet to look
+  over; *Put it on the clock* applies it as one undoable action.
+
+### Left out
+
+- The **Finish Day mood emoji** (planned as optional). It needs a new field and
+  a new detector to be worth anything, and the coach doesn't need it. It can
+  come later with a mood detector.
+
+### Tests
+
+- `tests/unit/coach.test.ts`: both detectors at and below their bars; the
+  snapshot without titles or notes (checked by searching the JSON for them),
+  and with each switch on; aliases in the day plan; reply parsing with
+  fences, chatter and junk; every plan rule; the cache and the stale hash; a
+  plan applied and undone (with `fetch` stubbed, and a check that no title
+  reaches it).
+- `tests/e2e/coach.spec.ts`: off by default; turn on, preview, ask in Weekly
+  Review, reload to the cached answer with no second request; Planner plan
+  applied. Gemini is stubbed and every request body checked for titles.
+
 ## Decisions to confirm
 
 These change the plan. Phase 1 went ahead with the recommended answers; the

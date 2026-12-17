@@ -1,10 +1,12 @@
 import type { DateStr, RepeatRule } from '../../db/models';
 
 /** The kinds of recommendation the engine can make (docs/storypad-ai-rea.md).
- *  Phase 1: the first four. Phase 2: postponing, habit risk days, throwback. */
+ *  Phase 1: the first four. Phase 2: postponing, habit risk days, throwback.
+ *  Phase 3: target coaching, sleep and output. */
 export type InsightKind =
   | 'estimate' | 'overcommit' | 'stale' | 'repeat'
-  | 'postpone' | 'habitRisk' | 'throwback';
+  | 'postpone' | 'habitRisk' | 'throwback'
+  | 'target' | 'sleep';
 
 /** What a recommendation's button does. Each one is a plain description, so
  *  the domain stays pure; app/insights.ts carries it out as one undoable action. */
