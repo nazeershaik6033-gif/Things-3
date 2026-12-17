@@ -33,12 +33,17 @@ export interface Op {
 
 /** Task writes also append to the event log, as ops of their own in the same
  *  transaction, so undo can take an event back with the change that made it. */
+let lastEventAt = 0;
+
 function withTaskEvents(ops: Op[]): Op[] {
-  const at = Date.now();
   const events: Op[] = [];
   for (const op of ops) {
     if (op.table !== 'tasks') continue;
     for (const d of diffTaskEvents(op.before as Task | null, op.after as Task | null)) {
+      // Strictly increasing, so the log has one order even when several
+      // events land in the same millisecond.
+      const at = Math.max(Date.now(), lastEventAt + 1);
+      lastEventAt = at;
       const ev: TaskEvent = { id: nanoid(), taskId: op.key, at, ...d };
       events.push({ table: 'taskEvents', key: ev.id, before: null, after: ev });
     }

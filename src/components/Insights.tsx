@@ -1,7 +1,7 @@
 import { createMemo, For, Show, type JSX } from 'solid-js';
 import { db } from '../db/db';
 import { createLiveQuery } from '../db/liveQuery';
-import type { InsightFeedback, Task } from '../db/models';
+import type { InsightFeedback, Task, TaskEvent } from '../db/models';
 import { setTaskWhen, trashTask, updateTask } from '../db/mutations';
 import { currentDate } from '../app/currentDate';
 import { haptic, staggerDelay } from '../app/motion';
@@ -91,11 +91,23 @@ export function ForYouCard(): JSX.Element {
   const sprints = createLiveQuery(() => db.sprints.toArray(), []);
   const tags = createLiveQuery(() => db.tags.toArray(), []);
   const projects = createLiveQuery(() => db.projects.toArray(), []);
+  // Postponing only looks back 60 days, so only those events are read
+  const events = createLiveQuery(
+    () => db.taskEvents.where('at').above(Date.now() - 61 * 86_400_000).toArray(), [] as TaskEvent[],
+  );
+  const habits = createLiveQuery(() => db.routineItems.toArray(), []);
+  const habitLogs = createLiveQuery(() => db.routineLogs.toArray(), []);
+  const targets = createLiveQuery(() => db.dailyTargets.toArray(), []);
+  const dayNotes = createLiveQuery(() => db.dayNotes.toArray(), []);
+  const evidence = createLiveQuery(() => db.beliefEvidence.toArray(), []);
   const feedback = useFeedback();
   const items = createMemo(() =>
     insightsEnabled()
       ? recommendations(
-        { tasks: tasks(), sprints: sprints(), tags: tags(), projects: projects() },
+        {
+          tasks: tasks(), sprints: sprints(), tags: tags(), projects: projects(), events: events(),
+          habits: habits(), habitLogs: habitLogs(), targets: targets(), dayNotes: dayNotes(), evidence: evidence(),
+        },
         feedback(), currentDate(), Date.now(),
       )
       : [],
@@ -271,9 +283,12 @@ export function RecommendationsSettings(): JSX.Element {
       <div style={{ ...small, color: 'var(--text-tertiary)', 'line-height': 'calc(1.6 * var(--lh))', padding: '2px 0 8px' }}>
         Clarity studies what you plan and what you finish, and suggests small changes in
         the <b>For you</b> card on Home and on Today: estimates that run long, days planned
-        heavier than you usually manage, chores worth repeating, and to-dos that have gone
-        quiet. It all happens on this device; nothing is sent anywhere. Tap <b>Not useful</b> on
-        a suggestion and that kind shows up less.
+        heavier than you usually manage, chores worth repeating, to-dos that have gone quiet
+        or keep getting pushed back, and habits that slip on certain weekdays. It also looks
+        back a year or a month, suggests times in the Planner's <b>Unscheduled</b> drawer, and
+        says in Quick Entry how long a tag's to-dos usually take. It all happens on this
+        device; nothing is sent anywhere. Tap <b>Not useful</b> on a suggestion and that kind
+        shows up less.
       </div>
       <button
         data-testid="forget-learning"

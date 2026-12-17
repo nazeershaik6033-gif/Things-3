@@ -136,3 +136,16 @@ describe('acting on recommendations', () => {
     expect((await db.insightFeedback.where('kind').equals('repeat').toArray())[0]!.verdict).toBe('dismissed');
   });
 });
+
+describe('acting on phase 2 recommendations', () => {
+  it('parks a postponed to-do in Someday, undoably', async () => {
+    const id = await createTask({ title: 'Call the bank', startDate: TODAY, bucket: 'anytime' });
+    await acceptInsight(insight({ key: `postpone:${id}`, kind: 'postpone', action: { label: 'Park in Someday', op: { type: 'someday', taskIds: [id] } } }), TODAY);
+    expect((await db.tasks.get(id))!.bucket).toBe('someday');
+    expect(await kinds(id)).toEqual(['created', 'unscheduled']);
+    await undo();
+    expect((await db.tasks.get(id))!.startDate).toBe(TODAY);
+    expect(await kinds(id)).toEqual(['created']);
+    expect(await db.insightFeedback.count()).toBe(0);
+  });
+});

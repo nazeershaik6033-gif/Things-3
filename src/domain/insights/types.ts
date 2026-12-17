@@ -1,8 +1,10 @@
 import type { DateStr, RepeatRule } from '../../db/models';
 
-/** The kinds of recommendation the engine can make. Phase 1 builds the first
- *  four; the rest are planned in docs/storypad-ai-rea.md. */
-export type InsightKind = 'estimate' | 'overcommit' | 'stale' | 'repeat';
+/** The kinds of recommendation the engine can make (docs/storypad-ai-rea.md).
+ *  Phase 1: the first four. Phase 2: postponing, habit risk days, throwback. */
+export type InsightKind =
+  | 'estimate' | 'overcommit' | 'stale' | 'repeat'
+  | 'postpone' | 'habitRisk' | 'throwback';
 
 /** What a recommendation's button does. Each one is a plain description, so
  *  the domain stays pure; app/insights.ts carries it out as one undoable action. */
@@ -10,7 +12,10 @@ export type InsightAction =
   | { type: 'moveToTomorrow'; taskIds: string[] }
   | { type: 'scaleEstimates'; taskIds: string[]; ratio: number }
   | { type: 'reviewStale'; taskIds: string[] }
-  | { type: 'makeRepeat'; taskId: string | null; templateTaskId: string; rule: RepeatRule };
+  | { type: 'makeRepeat'; taskId: string | null; templateTaskId: string; rule: RepeatRule }
+  | { type: 'someday'; taskIds: string[] }
+  /** A weekly Calendar alert on the weekdays a habit tends to slip. */
+  | { type: 'habitReminder'; itemId: string; title: string; weekdays: number[]; time: string; from: DateStr };
 
 export interface InsightButton {
   label: string;

@@ -1,6 +1,6 @@
 import { createSignal } from 'solid-js';
 import { db } from '../db/db';
-import { createTask, getSetting, setSetting } from '../db/mutations';
+import { createTask, getSetting, setSetting, setTaskWhen } from '../db/mutations';
 import { makeRepeating, moveToTomorrow, setEstimate } from '../db/superMutations';
 import { pruneTaskEvents, recordFeedback } from '../db/insightMutations';
 import { niceMinutes, plural } from '../domain/insights/common';
@@ -9,6 +9,8 @@ import { todayStr } from '../domain/dates';
 import { runUndo, undoable } from './undo';
 import { peekUndo } from '../db/undo';
 import { showToast } from './focusState';
+import { deliverFile } from './deliverFile';
+import { habitReminderCalendar } from '../domain/icsWrite';
 
 /** The app half of the insights engine: the on/off switch, start-up pruning,
  *  and carrying out a recommendation's button as one undoable action. The
@@ -77,6 +79,11 @@ async function runOp(op: InsightAction, today: string): Promise<string> {
     case 'reviewStale':
       setStaleReview(op.taskIds);
       return '';
+    case 'someday':
+      for (const id of op.taskIds) await setTaskWhen(id, { type: 'someday' });
+      return op.taskIds.length === 1 ? 'Parked in Someday' : `Parked ${plural(op.taskIds.length, 'to-do')} in Someday`;
+    case 'habitReminder':
+      return '';
   }
 }
 
@@ -91,6 +98,16 @@ export async function acceptInsight(insight: Insight, today = todayStr()): Promi
   if (action.op.type === 'reviewStale') {
     await recordFeedback(insight, 'accepted');
     await runOp(action.op, today);
+    return;
+  }
+  if (action.op.type === 'habitReminder') {
+    // Goes to iOS Calendar through the share sheet, like to-do alerts: nothing
+    // in the database changes, so there is nothing to undo.
+    const op = action.op;
+    const result = await deliverFile(`clarity-habit-${op.itemId}.ics`, habitReminderCalendar(op), 'text/calendar');
+    if (result === 'cancelled') return;
+    await recordFeedback(insight, 'accepted');
+    showToast(result === 'shared' ? 'Open the file and tap Add All' : 'Downloaded · open it to add the reminder', 4000);
     return;
   }
   let message = '';

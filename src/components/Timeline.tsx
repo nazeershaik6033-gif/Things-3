@@ -27,6 +27,10 @@ import { Checkbox } from '../ui/Checkbox';
 import { Icon } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
 import { TaskCard } from './TaskCard';
+import { db } from '../db/db';
+import { createLiveQuery } from '../db/liveQuery';
+import { insightsEnabled } from '../app/insights';
+import { buildSlotModel, suggestStart, windowFor } from '../domain/insights/slot';
 
 /** The day planner: one or more day columns on an hour grid, with to-dos,
  *  calendar events and Focus Sprints as blocks. Modelled on
@@ -407,6 +411,28 @@ export function Timeline(props: {
       // Let go off the grid: nothing changes, and the drawer comes back
       setDrawerTucked(false);
     }
+  };
+
+  // Suggested times in the Unscheduled drawer: when you usually get this kind
+  // of to-do done (src/domain/insights/slot.ts), at the first free spot.
+  const energyLogs = createLiveQuery(() => db.energyLogs.toArray(), []);
+  const tagRows = createLiveQuery(() => db.tags.toArray(), []);
+  const slotModel = createMemo(() => {
+    if (!insightsEnabled()) return null;
+    const titles = new Map(tagRows().map((t) => [t.id, t.title]));
+    return buildSlotModel({
+      tasks: props.tasks, sprints: props.sprints, energyLogs: energyLogs(), tagTitle: (id) => titles.get(id), today: today(),
+    });
+  });
+  const suggestionFor = (t: Task): { date: DateStr; start: number; basis: string } | null => {
+    const model = slotModel();
+    if (!model) return null;
+    const w = windowFor(t, model);
+    if (!w) return null;
+    const date = t.startDate! < today() ? today() : t.startDate!;
+    const blocks = blocksByDate().get(date) ?? dayBlocks(date, props.tasks, props.events, props.sprints, nowMs());
+    const start = suggestStart(t, w, blocks, date === today() ? nowMin() : 0);
+    return start === null ? null : { date, start, basis: w.basis };
   };
 
   const place = async (taskId: string, date: DateStr, startMin: number) => {
@@ -1074,6 +1100,31 @@ export function Timeline(props: {
                         </Show>
                         <span class="tl-item-title">{t.title || 'New To-Do'}</span>
                         <span class="tl-item-len">{taskDuration(t)}m</span>
+                        <Show when={suggestionFor(t)}>
+                          {(sg) => (
+                            <button
+                              data-tl-nodrag
+                              data-testid="tl-suggest"
+                              class="pressable"
+                              title={sg().basis}
+                              aria-label={`Schedule at ${formatClock(sg().start)}. ${sg().basis}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                haptic('tick');
+                                closeDrawer();
+                                void place(t.id, sg().date, sg().start);
+                              }}
+                              style={{
+                                display: 'flex', 'align-items': 'center', gap: '3px', padding: '3px 8px', 'border-radius': '999px',
+                                background: 'rgba(182, 120, 224, 0.14)', color: 'var(--purple)', flex: 'none',
+                                'font-size': 'calc(12px * var(--ts))', 'font-weight': 'var(--fw-600)', 'font-variant-numeric': 'tabular-nums',
+                              }}
+                            >
+                              <Icon name="sparkle" size={11} color="var(--purple)" />
+                              {formatClock(sg().start)}
+                            </button>
+                          )}
+                        </Show>
                         <span class="tl-item-grip"><Icon name="grip" size={14} /></span>
                       </div>
                     )}

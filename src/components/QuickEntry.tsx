@@ -23,6 +23,8 @@ import {
 import { ChecklistEditor } from './ChecklistEditor';
 import { hasShortSyntax, parseShortSyntax } from '../domain/shortSyntax';
 import { formatDuration } from '../domain/timeTracking';
+import { typicalMinutesForTags } from '../domain/insights/estimate';
+import { insightsEnabled } from '../app/insights';
 
 type SubSheet = 'date' | 'deadline' | 'dest' | null;
 
@@ -80,6 +82,24 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
   const projects = createLiveQuery(() => db.projects.toArray(), []);
   const areas = createLiveQuery(() => db.areas.toArray(), []);
   const allTasks = createLiveQuery(() => db.tasks.toArray(), []);
+  const sprints = createLiveQuery(() => db.sprints.toArray(), []);
+  /** An estimate taken from the "usually takes" hint. Typed ~45m still wins. */
+  const [hintEstimate, setHintEstimate] = createSignal<number | null>(null);
+  /** How long to-dos with these tags usually take, when nothing is estimated yet. */
+  const usual = createMemo(() => {
+    if (!insightsEnabled() || hintEstimate() !== null) return null;
+    const parsed = parseShortSyntax(title(), projects(), currentDate());
+    if (parsed.estimateMin) return null;
+    const ids = [...tagIds()];
+    for (const name of parsed.tagTitles) {
+      const hit = tags().find((x) => x.title.toLowerCase() === name.toLowerCase());
+      if (hit && !ids.includes(hit.id)) ids.push(hit.id);
+    }
+    const found = typicalMinutesForTags({ tasks: allTasks(), sprints: sprints(), tagIds: ids, today: currentDate() });
+    if (!found) return null;
+    const tag = tags().find((x) => x.id === found.tagId);
+    return tag ? { ...found, tag: tag.title } : null;
+  });
 
   let closeRequested = false;
   const close = () => {
@@ -164,7 +184,7 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
       projectId: d.projectId ?? null,
       headingId: d.headingId ?? null,
       areaId: d.areaId ?? null,
-      timeEstimateMin: parsed.estimateMin ?? nat?.estimateMin ?? null,
+      timeEstimateMin: parsed.estimateMin ?? nat?.estimateMin ?? hintEstimate(),
       // A slot from the timeline holds while the to-do keeps that day
       startTime: slotTime,
       durationMin: slotLen,
@@ -370,8 +390,31 @@ function QuickEntryInner(props: { init: QuickEntryState }): JSX.Element {
             })()}
           </Show>
 
-          <Show when={tagIds().length > 0 || deadline() || slot()}>
+          <Show when={usual()}>
+            {(u) => (
+              <div data-testid="qe-usual" class="rise" style={{ display: 'flex', 'align-items': 'center', gap: '8px', padding: '0 0 8px 32px', 'font-size': 'calc(13px * var(--ts))', color: 'var(--text-secondary)' }}>
+                <Icon name="sparkle" size={12} color="var(--purple)" />
+                <span style={{ flex: '1', 'min-width': '0' }}>#{u().tag} usually takes about {formatDuration(u().minutes * 60)}</span>
+                <button
+                  data-testid="qe-usual-use"
+                  onPointerDown={keepFocus}
+                  onClick={() => setHintEstimate(u().minutes)}
+                  style={{ color: 'var(--blue)', 'font-weight': 'var(--fw-600)' }}
+                >
+                  Use
+                </button>
+              </div>
+            )}
+          </Show>
+
+          <Show when={tagIds().length > 0 || deadline() || slot() || hintEstimate() !== null}>
             <div class="rise qe-chips">
+              <Show when={hintEstimate() !== null}>
+                <button class="pressable qe-chip" data-testid="qe-estimate" aria-label="Remove estimate" onClick={() => setHintEstimate(null)}>
+                  <Icon name="hourglass" size={13} color="var(--blue)" />
+                  {formatDuration(hintEstimate()! * 60)}
+                </button>
+              </Show>
               <Show when={slot()}>
                 <span class="qe-chip" data-testid="qe-slot">
                   <Icon name="clock" size={13} color="var(--blue)" />
