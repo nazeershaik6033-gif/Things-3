@@ -602,6 +602,56 @@ with to-do titles and notes each behind their own switch, both off.
   Review, reload to the cached answer with no second request; Planner plan
   applied. Gemini is stubbed and every request body checked for titles.
 
+## Phase 4 as built
+
+Ask your history, in Quick Find. Retrieval without embeddings, as planned: at a
+few thousand rows, words and dates find the right to-dos, on the device.
+
+### How it works (`src/domain/insights/ask.ts`, `src/app/ask.ts`)
+
+- **When it appears**: a query ending in "?" or of four words or more gets an
+  *Ask your history* row above the search results; a short query stays plain
+  search. With the coach off, the row points to the setting instead.
+- **Finding the rows**:
+  - The question's words lose stop words and month names, and are lightly
+    stemmed.
+  - A to-do scores 3 for a word in its title, 2 in its tags, project or area,
+    and 1 in its notes. The top 25 are kept, most relevant then most recent.
+  - Dates the question names ("yesterday", "last week", "this month", "the
+    last 10 days", "in November") narrow the rows to to-dos created, worked
+    on, scheduled or finished then.
+  - A question that is only about a time ("what did I get done last week?")
+    brings everything from then.
+- **What is sent**, only on pressing **Ask**, and the row says how many items
+  and to which provider first (with a Preview of the exact JSON):
+  - Each matching to-do under a ref (`r1`, `r2`…) with its title, status,
+    created, finished, scheduled and due dates, project or area, tags,
+    estimate, tracked minutes, the days it was worked on, and how often it was
+    postponed.
+  - Its notes, and matching Daily Notes (`n1`…), only with *Include notes*
+    on. Nothing else is sent.
+  - Titles only with *Include to-do titles* on, as everywhere else. Without
+    them the rows still answer "when" and "how long", because they were picked
+    on the device for matching the question. The model cites refs, and the
+    links show the titles, filled in locally. The row says *(no titles)* when
+    that is the case.
+- **The answer must cite.** The prompt asks for `[r3]`-style refs and says to
+  admit when the rows don't answer. `parseAnswer` turns refs into links to the
+  to-do (or Daily Note), drops refs that were never sent, and closes the gap
+  they leave. A link can only ever point at a row that was asked about.
+- With the Claude app, the question and rows are copied and Claude opens.
+
+### Tests
+
+- `tests/unit/ask.test.ts`: keywords and stemming; every date phrase; what
+  counts as a question; ranking (title over project over notes); time-only
+  questions; what each row carries, with and without notes; the prompt; citation
+  parsing with unknown refs; and the whole path with `fetch` stubbed, checking
+  that non-matching to-dos and notes never leave.
+- `tests/e2e/ask.spec.ts`: the setup row with the coach off and no row for a
+  plain search; with Gemini stubbed: the scope line, the preview, the answer, the
+  request body, and the citation opening the to-do's project.
+
 ## Decisions to confirm
 
 These change the plan. Phase 1 went ahead with the recommended answers; the

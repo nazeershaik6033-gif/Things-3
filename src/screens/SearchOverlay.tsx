@@ -6,6 +6,8 @@ import { search, type SearchResult } from '../domain/search';
 import { searchOpen, setSearchOpen, setExpandedTaskId } from '../app/uiState';
 import { push, stack, type Route } from '../app/navigation';
 import { Icon, ListIcon } from '../ui/Icon';
+import { AskPanel } from '../components/AskPanel';
+import { looksLikeQuestion } from '../domain/insights/ask';
 
 const QUICK_LISTS: { route: Route; label: string; list: string }[] = [
   { route: { name: 'list', list: 'inbox' }, label: 'Inbox', list: 'inbox' },
@@ -148,8 +150,16 @@ function SearchInner(): JSX.Element {
               </For>
             }
           >
+            <AskPanel
+              query={query()}
+              onOpenTask={(id) => navigateTo({ kind: 'task', id, title: '', subtitle: '' })}
+              onOpenNote={(key) => { setSearchOpen(false); push({ name: 'note', key }); }}
+              onSetup={() => { setSearchOpen(false); push({ name: 'settings', group: 'ai', section: 'recommendations' }); }}
+            />
             <Show when={results().length > 0} fallback={
-              <div style={{ padding: '40px', 'text-align': 'center', color: 'var(--text-tertiary)' }}>No results</div>
+              <Show when={!looksLikeQuestion(query())}>
+                <div style={{ padding: '40px', 'text-align': 'center', color: 'var(--text-tertiary)' }}>No results</div>
+              </Show>
             }>
               <For each={results()}>
                 {(r) => (

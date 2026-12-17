@@ -89,7 +89,7 @@ export function CoachSettings(): JSX.Element {
         testid="toggle-coach"
         on={coach().enabled}
         label="AI coach"
-        hint="A weekly recap in Weekly Review and “Suggest a plan” in the Planner"
+        hint="A weekly recap in Weekly Review, “Plan” in the Planner, and questions about your history in Quick Find"
         onToggle={() => void updateCoach({ enabled: !coach().enabled })}
       />
       <Show when={coach().enabled}>
