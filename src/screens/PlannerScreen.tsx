@@ -6,6 +6,7 @@ import { currentDate } from '../app/currentDate';
 import { plannerDays, setPlannerDays, takePlannerFocus, weekStart as weekStartPref, type PlannerDays } from '../app/planner';
 import { addDays, monthName, weekdayOf, yearOf } from '../domain/dates';
 import { Timeline } from '../components/Timeline';
+import { PlanButton } from '../components/Coach';
 import { Icon } from '../ui/Icon';
 import { ScreenChrome } from './common';
 
@@ -63,6 +64,7 @@ export function PlannerScreen(): JSX.Element {
           {seg(1)}{seg(3)}{seg(7)}
         </div>
         <div style={{ flex: '1' }} />
+        <PlanButton />
         <button aria-label="Earlier" data-testid="planner-prev" onClick={() => shift(-1)} style={{ padding: '6px 8px', color: 'var(--blue)', display: 'flex' }}>
           <Icon name="chevron-left" size={18} />
         </button>

@@ -18,6 +18,7 @@ import { startHomeLayout } from '../app/homeLayout';
 import { startTextPrefs } from '../app/textPrefs';
 import { TextSettings } from '../components/TextSettings';
 import { RecommendationsSettings } from '../components/Insights';
+import { CoachSettings } from '../components/Coach';
 import { motionLevel, motionPref, setMotionPref, type MotionPref } from '../app/motion';
 import {
   SECTION_TITLE, SETTINGS_GROUPS, groupIcon, groupOfSection, groupTitle, searchSettings,
@@ -553,6 +554,7 @@ function SettingsGroupPage(props: { group: SettingsGroupId; section?: SettingsSe
 
       <Section id="recommendations" title="Recommendations">
         <RecommendationsSettings />
+        <CoachSettings />
       </Section>
 
       <Section id="ai" title="AI">

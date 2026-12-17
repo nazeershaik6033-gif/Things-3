@@ -100,6 +100,7 @@ export function ForYouCard(): JSX.Element {
   const targets = createLiveQuery(() => db.dailyTargets.toArray(), []);
   const dayNotes = createLiveQuery(() => db.dayNotes.toArray(), []);
   const evidence = createLiveQuery(() => db.beliefEvidence.toArray(), []);
+  const healthDays = createLiveQuery(() => db.healthDays.toArray(), []);
   const feedback = useFeedback();
   const items = createMemo(() =>
     insightsEnabled()
@@ -107,6 +108,7 @@ export function ForYouCard(): JSX.Element {
         {
           tasks: tasks(), sprints: sprints(), tags: tags(), projects: projects(), events: events(),
           habits: habits(), habitLogs: habitLogs(), targets: targets(), dayNotes: dayNotes(), evidence: evidence(),
+          healthDays: healthDays(),
         },
         feedback(), currentDate(), Date.now(),
       )

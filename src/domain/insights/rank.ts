@@ -1,5 +1,5 @@
 import type {
-  BeliefEvidence, DailyTarget, DateStr, DayNote, InsightFeedback, InsightVerdict, Project, RoutineItem, RoutineLog,
+  BeliefEvidence, DailyTarget, DateStr, DayNote, HealthDay, InsightFeedback, InsightVerdict, Project, RoutineItem, RoutineLog,
   Sprint, Tag, Task, TaskEvent,
 } from '../../db/models';
 import { clamp } from './common';
@@ -7,6 +7,8 @@ import { estimateCalibration } from './estimate';
 import { habitRiskDays } from './habitRisk';
 import { chronicPostpones } from './postpone';
 import { throwback } from './throwback';
+import { targetCoaching } from './target';
+import { sleepAndOutput } from './sleep';
 import { overcommitment } from './overcommit';
 import { repeatSuggestions } from './repeatDetect';
 import { staleCleanup } from './stale';
@@ -80,6 +82,8 @@ export interface InsightData {
   targets?: DailyTarget[];
   dayNotes?: DayNote[];
   evidence?: BeliefEvidence[];
+  /** Phase 3 input. */
+  healthDays?: HealthDay[];
 }
 
 /** Every detector over the same data, unranked. */
@@ -94,6 +98,8 @@ export function detectAll(data: InsightData, today: DateStr): Insight[] {
     ...throwback({
       tasks: data.tasks, targets: data.targets ?? [], dayNotes: data.dayNotes ?? [], evidence: data.evidence ?? [], today,
     }),
+    ...targetCoaching({ targets: data.targets ?? [], tasks: data.tasks, today }),
+    ...sleepAndOutput({ healthDays: data.healthDays ?? [], tasks: data.tasks, today }),
   ];
 }
 
