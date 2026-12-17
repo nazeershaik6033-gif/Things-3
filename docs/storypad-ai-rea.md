@@ -485,6 +485,56 @@ ids of the to-dos behind it.
   heavy day, undo, review quiet to-dos; the Today chip; Later / Not useful;
   forget; the switch.
 
+## Phase 2 as built
+
+Timing: when to remind, when to schedule, and what to look back on. All on the
+device, all behind the same Recommendations switch.
+
+### Detectors
+
+| File | Rule | Minimum | Recency |
+|---|---|---|---|
+| `postpone.ts` | Open to-do moved to a *later* day (from the event log; pulling it earlier doesn't count). Action: park it in Someday, undoable | 3 postponements | Within 60 days, the latest within 14 |
+| `habitRisk.ts` | Per weekday over the last 6 weeks since the habit began: a weekday missed at least half the time while the other days are kept at least 70%. One or two such weekdays at most (missed most days is a different problem) | 4 of that weekday, 8 others | Last 6 weeks |
+| `throwback.ts` | What you finished, your Daily Target, the first line of your Daily Note and belief evidence a year ago today, else a month ago. Skipped when the date has no twin (Feb 29, the 31st) | Something must exist | — |
+| `slot.ts` | The two-hour window holding the most finishes of a tag (plus focus sprints on those to-dos, which say when the work happened), if it holds at least 35% of them; ties go to the window whose first hour has the work. Else all your to-dos; else your energy peak (`analyzeEnergy`) | 8 per tag, 12 overall | 90 days |
+| `estimate.ts` → `typicalMinutesForTags` | Median tracked time of finished to-dos with the tag | 5 | 90 days |
+
+### Where it shows
+
+- **For you** gains three kinds: *“Call the bank” keeps moving* (Park in
+  Someday), *“Meditate” slips on Saturdays* (Add the reminder), and *A year
+  ago today* (no button; just a look back, ranked below any advice).
+- **Habit reminders** are a weekly recurring Calendar event on only the risky
+  weekdays, at the time you usually tick the habit (to the quarter hour),
+  with an alert at its start. It goes through the share sheet like to-do
+  alerts (`habitReminderCalendar` in `src/domain/icsWrite.ts`).
+- **Planner → Unscheduled**: a to-do with a known window gets a purple time
+  button (e.g. *9 AM*) at the first free quarter hour that fits it, not
+  before now on today. One tap schedules it (undoable); the button's label says why.
+  The plan called for a ghost block on the grid; a button in the drawer
+  does the same job without adding a new kind of block to the drag code.
+- **Quick Entry**: with a tag chosen or typed (`#writing`) and no estimate,
+  *#writing usually takes about 50m · Use*. Use sets the estimate (a chip you
+  can tap away); a typed `~45m` still wins.
+
+### Changed from phase 1
+
+- Event timestamps are now strictly increasing, so the log has one order even
+  when several writes land in the same millisecond. A phase 1 test that read
+  events back in order failed about one run in five because of this.
+
+### Tests
+
+- `tests/unit/insightsPhase2.test.ts`: each detector below its minimum, on old
+  data, on a clear pattern with exact wording and actions; the habit ICS; the
+  slot window, its fallbacks and free-spot search; the Quick Entry median;
+  all of them through `detectAll`.
+- `tests/unit/insightMutations.test.ts`: Park in Someday and its undo.
+- `tests/e2e/insightsPhase2.spec.ts`: postponing (accept, undo), a year ago
+  and a habit reminder download, a Planner suggestion scheduling a to-do,
+  and the Quick Entry hint saving an estimate.
+
 ## Decisions to confirm
 
 These change the plan. Phase 1 went ahead with the recommended answers; the

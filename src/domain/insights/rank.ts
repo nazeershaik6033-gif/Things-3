@@ -1,6 +1,12 @@
-import type { InsightFeedback, InsightVerdict, Task, Sprint, Tag, Project, DateStr } from '../../db/models';
+import type {
+  BeliefEvidence, DailyTarget, DateStr, DayNote, InsightFeedback, InsightVerdict, Project, RoutineItem, RoutineLog,
+  Sprint, Tag, Task, TaskEvent,
+} from '../../db/models';
 import { clamp } from './common';
 import { estimateCalibration } from './estimate';
+import { habitRiskDays } from './habitRisk';
+import { chronicPostpones } from './postpone';
+import { throwback } from './throwback';
 import { overcommitment } from './overcommit';
 import { repeatSuggestions } from './repeatDetect';
 import { staleCleanup } from './stale';
@@ -67,6 +73,13 @@ export interface InsightData {
   sprints: Sprint[];
   tags: Tag[];
   projects: Project[];
+  /** Phase 2 inputs; optional so a caller can leave a detector out. */
+  events?: TaskEvent[];
+  habits?: RoutineItem[];
+  habitLogs?: RoutineLog[];
+  targets?: DailyTarget[];
+  dayNotes?: DayNote[];
+  evidence?: BeliefEvidence[];
 }
 
 /** Every detector over the same data, unranked. */
@@ -76,6 +89,11 @@ export function detectAll(data: InsightData, today: DateStr): Insight[] {
     ...estimateCalibration({ ...data, today }),
     ...repeatSuggestions({ tasks: data.tasks, today }),
     ...staleCleanup({ tasks: data.tasks, today }),
+    ...chronicPostpones({ tasks: data.tasks, events: data.events ?? [], today }),
+    ...habitRiskDays({ items: data.habits ?? [], logs: data.habitLogs ?? [], today }),
+    ...throwback({
+      tasks: data.tasks, targets: data.targets ?? [], dayNotes: data.dayNotes ?? [], evidence: data.evidence ?? [], today,
+    }),
   ];
 }
 

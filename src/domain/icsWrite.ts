@@ -165,3 +165,27 @@ export function sprintCalendar(opts: {
     ],
   }], utcStamp(new Date()));
 }
+
+const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+/** A habit reminder that repeats weekly on only the weekdays it tends to slip
+ *  (the insights engine's habit risk days). A short, free (not busy) event
+ *  with an alert at its start. */
+export function habitReminderCalendar(opts: {
+  itemId: string;
+  title: string;
+  weekdays: number[];
+  time: string; // "HH:mm"
+  from: string; // first occurrence, on one of the weekdays
+}): string {
+  const days = [...new Set(opts.weekdays)].filter((d) => d >= 0 && d <= 6).sort();
+  return buildCalendar('Habit reminders', [{
+    uid: `clarity-habit-${opts.itemId}@clarity.focus`,
+    start: floatingStamp(opts.from, opts.time),
+    end: endOf(opts.from, opts.time, 5),
+    summary: opts.title,
+    description: 'A reminder from Clarity, on the days this habit tends to slip.',
+    rrule: `FREQ=WEEKLY;BYDAY=${days.map((d) => BYDAY[d]).join(',')}`,
+    alarms: [{ offsetMin: 0, text: `Time for: ${opts.title}` }],
+  }]);
+}

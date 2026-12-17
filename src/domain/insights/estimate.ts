@@ -144,3 +144,30 @@ export function estimateCalibration(args: {
   }
   return out;
 }
+
+/** Quick Entry's hint: how long to-dos with one of these tags actually took
+ *  (tracked time of finished ones in the last 90 days, median, rounded to a
+ *  number people type). Picks the tag with the most history. Null below the
+ *  minimum, or when nothing was tracked. */
+export function typicalMinutesForTags(args: {
+  tasks: Task[];
+  sprints: Sprint[];
+  tagIds: string[];
+  today: DateStr;
+}): { minutes: number; n: number; tagId: string } | null {
+  if (args.tagIds.length === 0) return null;
+  const since = addDays(args.today, -EST_WINDOW_DAYS);
+  let best: { minutes: number; n: number; tagId: string } | null = null;
+  for (const tagId of args.tagIds) {
+    const spent: number[] = [];
+    for (const t of args.tasks) {
+      if (t.status !== 'completed' || t.trashedAt !== null || !t.completedAt || !t.tagIds.includes(tagId)) continue;
+      if (dateStrOf(t.completedAt) < since) continue;
+      const min = totalSeconds(taskTimeByDay(t, args.sprints)) / 60;
+      if (min >= 1 && min <= 12 * 60) spent.push(min);
+    }
+    if (spent.length < EST_MIN_SAMPLES) continue;
+    if (!best || spent.length > best.n) best = { minutes: niceMinutes(median(spent)!), n: spent.length, tagId };
+  }
+  return best;
+}
