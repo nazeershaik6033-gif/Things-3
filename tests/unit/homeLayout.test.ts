@@ -183,7 +183,7 @@ describe('home layout: items added in a later version', () => {
     const saved = normalizeLayout(DEFAULT_LAYOUT);
     saved.categories[0]!.items = saved.categories[0]!.items.filter((i) => i !== 'forYou');
     const l = normalizeLayout(saved);
-    expect(l.categories[0]!.items.slice(0, 4)).toEqual(['banner', 'widgets', 'forYou', 'inbox']);
+    expect(l.categories[0]!.items.slice(0, 5)).toEqual(['banner', 'widgets', 'forYou', 'stickyPins', 'inbox']);
     expectComplete(l);
   });
 
@@ -195,5 +195,19 @@ describe('home layout: items added in a later version', () => {
     });
     expect(l.categories[0]!.items).toEqual([...rest, 'forYou']);
     expectComplete(l);
+  });
+});
+
+describe('sticky notes on Home', () => {
+  it('slot into a layout saved before they existed, where they belong', () => {
+    const old = {
+      categories: [
+        { id: 'tasks', title: 'Tasks', icon: 'checklist', items: ['banner', 'widgets', 'forYou', 'inbox', 'today', 'someday', 'projects', 'trash'] },
+      ],
+      hidden: [],
+    };
+    const items = normalizeLayout(old).categories[0]!.items;
+    expect(items.indexOf('stickyPins')).toBe(items.indexOf('forYou') + 1);
+    expect(items.indexOf('stickies')).toBe(items.indexOf('someday') + 1);
   });
 });

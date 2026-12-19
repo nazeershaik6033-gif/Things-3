@@ -12,7 +12,7 @@ export type IconName =
   | 'board' | 'clock' | 'comment' | 'repeat' | 'flame' | 'grip'
   | 'chart' | 'sparkle' | 'send' | 'rss' | 'play' | 'snooze'
   | 'bolt' | 'battery' | 'mountain' | 'timer' | 'target' | 'chevron-down' | 'start'
-  | 'pause' | 'resume' | 'tally' | 'hourglass';
+  | 'pause' | 'resume' | 'tally' | 'hourglass' | 'sticky' | 'pin';
 
 /** Factories, not elements: Solid JSX creates real DOM nodes, so a shared
  *  element would be MOVED between icons instead of rendered in each. */
@@ -274,6 +274,21 @@ const PATHS: Record<IconName, () => JSX.Element> = {
     <>
       <path d="M6 5v14M10 5v14M14 5v14M18 5v14" stroke-linecap="round" />
       <path d="M3.5 15.5 20.5 8.5" stroke-linecap="round" />
+    </>
+  ),
+  sticky: () => (
+    <>
+      <path d="M4.5 5.5a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v9.2L14.7 19.5H5.5a1 1 0 0 1-1-1v-13Z" fill="currentColor" opacity="0.25" stroke="none" />
+      <path d="M14.7 19.5H5.5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v9.2l-4.8 4.8Z" stroke-linejoin="round" />
+      <path d="M14.7 19.5v-3.8a1 1 0 0 1 1-1h3.8" stroke-linejoin="round" />
+      <path d="M8 9h8M8 12.2h5" stroke-linecap="round" />
+    </>
+  ),
+  pin: () => (
+    <>
+      <path d="M9 3.8h6l-.8 5.4 3.3 3.3v1.3h-11v-1.3l3.3-3.3L9 3.8Z" fill="currentColor" opacity="0.25" stroke="none" />
+      <path d="M9 3.8h6l-.8 5.4 3.3 3.3v1.3h-11v-1.3l3.3-3.3L9 3.8Z" stroke-linejoin="round" />
+      <path d="M12 13.8v6.4" stroke-linecap="round" />
     </>
   ),
   hourglass: () => (

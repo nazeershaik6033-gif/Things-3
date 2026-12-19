@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { currentScreen, loadEmpty, loadSeeded, homeRow, openSettings } from './helpers';
+import { currentScreen, loadEmpty, loadSeeded, homeRow, newBoard, openSettings } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (err) => {
@@ -51,8 +51,7 @@ test('create a board, add a list and a card; it persists across reload', async (
   await loadEmpty(page);
 
   // New Board from the + menu on Home.
-  await page.getByTestId('home-add').click();
-  await page.getByRole('button', { name: 'New Board' }).click();
+  await newBoard(page);
   await page.getByTestId('board-title').fill('Trip planning');
 
   // Add a list, then a card via the inline composer.
@@ -75,8 +74,7 @@ test('typing keystroke-by-keystroke into a list title keeps focus', async ({ pag
   // write round-trips through the live query and re-fetches a brand-new
   // array of objects — only the first character ever landed.
   await loadEmpty(page);
-  await page.getByTestId('home-add').click();
-  await page.getByRole('button', { name: 'New Board' }).click();
+  await newBoard(page);
   await page.getByTestId('add-list').click();
 
   const listTitle = page.getByTestId('list-title').first();
@@ -90,8 +88,7 @@ test('typing keystroke-by-keystroke into a label name keeps focus', async ({ pag
   // Dexie's row order isn't creation order, so this sidesteps needing to
   // pick "the new one" out of several.
   await loadEmpty(page);
-  await page.getByTestId('home-add').click();
-  await page.getByRole('button', { name: 'New Board' }).click();
+  await newBoard(page);
   await page.getByTestId('board-menu').click();
   await page.getByRole('button', { name: 'Manage Labels' }).click();
 

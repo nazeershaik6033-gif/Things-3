@@ -8,6 +8,7 @@ import type {
   Belief, BeliefRating, BeliefEvidence, QuoteFavorite, QuoteNote,
   Sprint, EnergyLog, HealthDay, RepeatCfg, Counter, CounterDay, DayReview,
   DayNote, SavedView, ProjectTemplate, TaskEvent, InsightFeedback, AiNote,
+  StickyNote,
 } from './models';
 
 export interface ExportFile {
@@ -65,10 +66,12 @@ export interface ExportFile {
     taskEvents?: TaskEvent[];
     insightFeedback?: InsightFeedback[];
     aiNotes?: AiNote[];
+    /** Added in schema 14 — sticky notes. */
+    stickyNotes?: StickyNote[];
   };
 }
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 const TABLES = [
   'tasks', 'projects', 'headings', 'areas', 'tags', 'settings',
@@ -81,6 +84,7 @@ const TABLES = [
   'repeatCfgs', 'counters', 'counterDays', 'dayReviews',
   'dayNotes', 'savedViews', 'templates',
   'taskEvents', 'insightFeedback', 'aiNotes',
+  'stickyNotes',
 ] as const;
 
 export async function exportData(): Promise<ExportFile> {
@@ -130,6 +134,7 @@ export async function exportData(): Promise<ExportFile> {
       taskEvents: await db.taskEvents.toArray(),
       insightFeedback: await db.insightFeedback.toArray(),
       aiNotes: await db.aiNotes.toArray(),
+      stickyNotes: await db.stickyNotes.toArray(),
     },
   };
 }
@@ -187,7 +192,8 @@ export function validateExport(json: unknown): ExportFile {
       (d.dayReviews !== undefined && !Array.isArray(d.dayReviews)) ||
       (d.taskEvents !== undefined && !Array.isArray(d.taskEvents)) ||
       (d.insightFeedback !== undefined && !Array.isArray(d.insightFeedback)) ||
-      (d.aiNotes !== undefined && !Array.isArray(d.aiNotes))) {
+      (d.aiNotes !== undefined && !Array.isArray(d.aiNotes)) ||
+      (d.stickyNotes !== undefined && !Array.isArray(d.stickyNotes))) {
     throw new Error('Backup file is malformed.');
   }
   for (const t of d.tasks) {
@@ -273,7 +279,32 @@ export async function importData(file: ExportFile): Promise<void> {
     await db.taskEvents.bulkPut(file.data.taskEvents ?? []);
     await db.insightFeedback.bulkPut(file.data.insightFeedback ?? []);
     await db.aiNotes.bulkPut(file.data.aiNotes ?? []);
+    await db.stickyNotes.bulkPut((file.data.stickyNotes ?? []).map(withStickyFields));
   });
   // Nothing recorded before a replace-all import refers to rows that exist now
   clearUndo();
+}
+
+/** A note from a hand-edited or partial backup still needs every field the
+ *  board reads; fill the gaps rather than refuse the whole file. */
+function withStickyFields(n: StickyNote): StickyNote {
+  const now = Date.now();
+  return {
+    ...n,
+    text: typeof n.text === 'string' ? n.text : '',
+    color: n.color ?? 'yellow',
+    x: typeof n.x === 'number' ? n.x : 0.5,
+    y: typeof n.y === 'number' ? n.y : 0,
+    rot: typeof n.rot === 'number' ? n.rot : 0,
+    orderKey: n.orderKey ?? 'a0',
+    touchedAt: n.touchedAt ?? n.modifiedAt ?? now,
+    pinned: n.pinned ?? false,
+    remindAt: n.remindAt ?? null,
+    remindedAt: n.remindedAt ?? null,
+    status: n.status === 'done' ? 'done' : 'open',
+    doneAt: n.doneAt ?? null,
+    todoId: n.todoId ?? null,
+    createdAt: n.createdAt ?? now,
+    modifiedAt: n.modifiedAt ?? now,
+  };
 }

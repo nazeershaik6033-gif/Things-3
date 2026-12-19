@@ -174,7 +174,7 @@ describe('notes, review, bulk, backup', () => {
     await bulkPatch([a, b], { stage: 'doing' });
     await saveDayNote('2026-W48', 'Good week');
     const file = await exportData();
-    expect(file.schemaVersion).toBe(13);
+    expect(file.schemaVersion).toBe(14);
     await importData(file);
     expect((await db.tasks.get(b))!.stage).toBe('doing');
     expect((await db.dayNotes.get('2026-W48'))!.text).toBe('Good week');

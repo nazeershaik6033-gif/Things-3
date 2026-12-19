@@ -73,7 +73,7 @@ describe('task event log', () => {
     await recordFeedback({ key: 'stale:open', kind: 'stale' }, 'snoozed');
     await db.aiNotes.put({ key: 'weekly:x', inputHash: 'h', text: 't', provider: 'p', createdAt: 1 });
     const file = await exportData();
-    expect(file.schemaVersion).toBe(13);
+    expect(file.schemaVersion).toBe(14);
     expect(file.data.taskEvents).toHaveLength(1);
     await importData(validateExport(JSON.parse(JSON.stringify(file))));
     expect(await kinds(id)).toEqual(['created']);

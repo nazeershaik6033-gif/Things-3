@@ -9,7 +9,8 @@ export type GestureKind =
   | 'magic-plus'
   | 'edge-back'
   | 'belief-card'
-  | 'timeline';
+  | 'timeline'
+  | 'sticky';
 
 let active: GestureKind | null = null;
 

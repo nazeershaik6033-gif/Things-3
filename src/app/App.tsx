@@ -47,12 +47,14 @@ import { startRepeats, startTimeTracking } from './timeTracking';
 import { startUndoKeys } from './undo';
 import { startAlertSettings, startCalendarViewSettings, startPlannerSettings } from './planner';
 import { startTaskNudges } from './taskAlerts';
+import { startStickyReminders } from './stickyReminders';
 import { startWorkflow } from './workflow';
 import { FocusSprint } from '../components/FocusSprint';
 import { Toast } from '../ui/Toast';
 import { SelectionBar } from '../components/Selection';
 import { SearchOverlay } from '../screens/SearchOverlay';
 import { QuickEntry } from '../components/QuickEntry';
+import { StickiesScreen } from '../screens/StickiesScreen';
 import { InstallCoachMark } from '../components/InstallCoachMark';
 import { CompletionPromptHost } from '../components/CompletionDatePrompt';
 import { ScreenKeyContext } from './screenContext';
@@ -87,6 +89,7 @@ function ScreenFor(props: { route: Route }): JSX.Element {
     case 'note': return <DayNoteScreen date={r.key} />;
     case 'review': return <WeeklyReviewScreen />;
     case 'view': return <SavedViewScreen id={r.id} />;
+    case 'stickies': return <StickiesScreen focus={r.focus} />;
   }
 }
 
@@ -120,6 +123,7 @@ export function App(): JSX.Element {
     void startAlertSettings();
     void startCalendarViewSettings();
     onCleanup(startTaskNudges());
+    onCleanup(startStickyReminders());
     onCleanup(startWorkflow());
     startNavigation();
     // Leaving a list ends a selection made in it

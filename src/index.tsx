@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/compose.css';
+import './styles/stickies.css';
 import { App } from './app/App';
 import { applyCachedTextPrefs } from './app/textPrefs';
 import { hasExistingData, seedDemoData } from './app/seed';

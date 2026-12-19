@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { currentScreen, loadSeeded, homeRow, tapPlus } from './helpers';
+import { currentScreen, loadSeeded, homeRow, newFromProjectMenu, tapPlus } from './helpers';
 
 async function quickAdd(page: Page, title: string): Promise<void> {
   await tapPlus(page);
@@ -91,8 +91,7 @@ test('Daily Note saves, and the Weekly Review walks the steps', async ({ page })
 
 test('a saved view filters to-dos', async ({ page }) => {
   await loadSeeded(page);
-  await page.getByTestId('home-add').click();
-  await page.getByText('New View (filtered list)').click();
+  await (await homeRow(page, 'add-view')).click();
   await page.getByTestId('view-title').fill('Due soon');
   await page.getByTestId('view-due-7').click();
   await page.getByTestId('view-save').click();
@@ -104,8 +103,7 @@ test('a saved view filters to-dos', async ({ page }) => {
 
 test('a project saved as a template starts a new project', async ({ page }) => {
   await loadSeeded(page);
-  await page.getByTestId('home-add').click();
-  await page.getByText('New Project').click();
+  await newFromProjectMenu(page, 'add-project');
   await page.getByTestId('project-title').fill('Launch plan');
   await quickAdd(page, 'Draft announcement');
   await quickAdd(page, 'Publish');
@@ -114,8 +112,7 @@ test('a project saved as a template starts a new project', async ({ page }) => {
   // Wait for the save to land before reloading
   await expect(page.getByText(/^Saved — start a copy/)).toBeVisible();
   await page.goto('./');
-  await page.getByTestId('home-add').click();
-  await page.getByText('Project from Template').click();
+  await newFromProjectMenu(page, 'add-template');
   await page.getByTestId('template-use').first().click();
   const screen = currentScreen(page);
   await expect(screen.getByTestId('project-title')).toHaveValue('Launch plan');

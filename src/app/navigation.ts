@@ -37,7 +37,8 @@ export type Route =
   | { name: 'cando' }
   | { name: 'note'; key: string }
   | { name: 'review' }
-  | { name: 'view'; id: string };
+  | { name: 'view'; id: string }
+  | { name: 'stickies'; focus?: string };
 
 export interface StackEntry {
   route: Route;
@@ -74,6 +75,7 @@ export function hashFor(route: Route): string {
     case 'note': return `#/note/${route.key}`;
     case 'review': return '#/review';
     case 'view': return `#/view/${route.id}`;
+    case 'stickies': return '#/stickies';
   }
 }
 
@@ -100,6 +102,7 @@ export function parseHash(hash: string): Route {
   if (head === 'planner') return { name: 'planner' };
   if (head === 'cando') return { name: 'cando' };
   if (head === 'review') return { name: 'review' };
+  if (head === 'stickies') return { name: 'stickies' };
   if (head === 'note' && parts[1]) return { name: 'note', key: parts[1] };
   if (head === 'view' && parts[1]) return { name: 'view', id: parts[1] };
   if (head === 'project' && parts[1]) return { name: 'project', id: parts[1] };

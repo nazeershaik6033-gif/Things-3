@@ -38,6 +38,8 @@ import { homeLayout, homeTab, setHomeTab } from '../app/homeLayout';
 import { BLOCK_ITEMS, type HomeItemId } from '../domain/homeLayout';
 import { HomeTabBar } from '../components/HomeTabBar';
 import { HomeEditor, MoveSheet } from '../components/HomeEditor';
+import { PinnedStickies, createPinnedStickies } from '../components/sticky/PinnedStickies';
+import { QuickSticky } from '../components/sticky/QuickSticky';
 
 /** Icon in a tinted rounded tile. The tile is what turns a flat list of links
  *  into something that reads as a board of destinations. */
@@ -175,12 +177,15 @@ function TodayBanner(props: { count: number; next: string | null }): JSX.Element
 }
 
 /** One board: a titled card holding a group of destinations. */
-function Board(props: { title?: string; index: number; children: JSX.Element }): JSX.Element {
+function Board(props: { title?: string; index: number; children: JSX.Element; action?: JSX.Element }): JSX.Element {
   return (
     <div class="rise" style={{ margin: '0 10px 12px', 'animation-delay': staggerDelay(props.index) }}>
       <Show when={props.title}>
         <div
           style={{
+            display: 'flex',
+            'align-items': 'center',
+            'min-height': '26px',
             padding: '2px 8px 6px',
             'font-size': 'calc(12px * var(--ts))',
             'font-weight': 'var(--fw-700)',
@@ -189,7 +194,8 @@ function Board(props: { title?: string; index: number; children: JSX.Element }):
             color: 'var(--text-tertiary)',
           }}
         >
-          {props.title}
+          <span style={{ flex: '1' }}>{props.title}</span>
+          {props.action}
         </div>
       </Show>
       <div
@@ -225,6 +231,30 @@ function segmentsOf(items: HomeItemId[]): Segment[] {
   return out;
 }
 
+/** The small + beside a Home section title (Projects & Areas, Views). */
+function SectionPlus(props: { label: string; testid: string; onClick: (e: MouseEvent) => void; open?: boolean }): JSX.Element {
+  return (
+    <button
+      class="pressable no-select"
+      data-testid={props.testid}
+      aria-label={props.label}
+      aria-expanded={props.open}
+      onClick={(e) => {
+        haptic('tick');
+        props.onClick(e);
+      }}
+      style={{
+        display: 'grid', 'place-items': 'center', width: '26px', height: '26px', 'border-radius': '50%',
+        color: 'var(--blue)', background: props.open ? 'var(--bg-inset)' : 'transparent',
+        transition: 'transform 300ms cubic-bezier(0.2, 1.4, 0.4, 1), background 160ms ease',
+        transform: props.open ? 'rotate(45deg)' : 'none',
+      }}
+    >
+      <Icon name="plus" size={16} />
+    </button>
+  );
+}
+
 function AddMenuRow(props: { icon: JSX.Element; label: string; testid: string; onClick: () => void }): JSX.Element {
   return (
     <button
@@ -255,7 +285,13 @@ export function HomeScreen(): JSX.Element {
   const targets = createLiveQuery(() => db.dailyTargets.toArray(), []);
   const beliefs = createLiveQuery(() => db.beliefs.toArray(), []);
   const beliefRatings = createLiveQuery(() => db.beliefRatings.toArray(), []);
-  const [addOpen, setAddOpen] = createSignal(false);
+  /** The + was held: a sticky note is growing out of it (its rect). */
+  const [quickSticky, setQuickSticky] = createSignal<DOMRect | null>(null);
+  let focusQuickSticky: (() => void) | null = null;
+  /** The Projects & Areas + menu. */
+  const [projectMenu, setProjectMenu] = createSignal(false);
+  const pinned = createPinnedStickies();
+  const openStickies = createLiveQuery(() => db.stickyNotes.where('status').equals('open').count(), 0);
   const [editing, setEditing] = createSignal(false);
   const [moving, setMoving] = createSignal<HomeItemId | null>(null);
   const [viewEditorOpen, setViewEditorOpen] = createSignal(false);
@@ -326,8 +362,8 @@ export function HomeScreen(): JSX.Element {
   const shows = (item: HomeItemId): boolean => {
     switch (item) {
       case 'banner': return counts().today > 0;
-      case 'views': return savedViews().length > 0;
-      case 'projects': return standaloneProjects().length > 0 || sortedAreas().length > 0;
+      case 'stickyPins': return pinned().length > 0;
+      // Projects & Areas and Views always show: their + is how you make one
       default: return true;
     }
   };
@@ -337,7 +373,7 @@ export function HomeScreen(): JSX.Element {
   let scrollEl!: HTMLDivElement;
   const scrollByTab = new Map<string, number>();
   const selectTab = (id: string) => {
-    setAddOpen(false);
+    setProjectMenu(false);
     if (id === homeTab()) {
       // Tapping the open tab again scrolls it back to the top, like iOS
       scrollEl.scrollTo({ top: 0, behavior: 'smooth' });
@@ -350,7 +386,7 @@ export function HomeScreen(): JSX.Element {
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && addOpen()) setAddOpen(false);
+      if (e.key === 'Escape' && projectMenu()) setProjectMenu(false);
     };
     window.addEventListener('keydown', onKey);
     onCleanup(() => window.removeEventListener('keydown', onKey));
@@ -392,6 +428,17 @@ export function HomeScreen(): JSX.Element {
       case 'someday': return listRow(item, 'someday', 'Someday', 'rgba(201, 168, 124, 0.16)');
       case 'logbook': return listRow(item, 'logbook', 'Logbook', 'rgba(83, 184, 85, 0.14)');
       case 'trash': return listRow(item, 'trash', 'Trash', 'rgba(138, 138, 142, 0.14)');
+      case 'stickies': return (
+        <HomeRow
+          testid="home-stickies"
+          tint="rgba(247, 206, 70, 0.18)"
+          icon={<Icon name="sticky" size={19} color="var(--yellow-deep)" />}
+          label="Sticky Notes"
+          count={openStickies()}
+          onClick={() => push({ name: 'stickies' })}
+          onLongPress={lp}
+        />
+      );
       case 'cando': return (
         <HomeRow
           testid="home-cando"
@@ -608,10 +655,20 @@ export function HomeScreen(): JSX.Element {
       case 'banner': return <TodayBanner count={counts().today} next={nextTodayTitle()} />;
       case 'widgets': return <WidgetDeck events={events()} tasks={tasks()} targets={targets()} today={currentDate()} />;
       case 'forYou': return <ForYouCard />;
+      case 'stickyPins': return <PinnedStickies notes={pinned()} index={index} />;
       case 'calendarStrip': return <CalendarStrip events={events()} tasks={tasks()} today={currentDate()} />;
       case 'quote': return <div style={{ 'margin-bottom': '12px' }}><QuoteCard today={currentDate()} /></div>;
       case 'views': return (
-        <Board title="Views" index={index}>
+        <Board
+          title="Views"
+          index={index}
+          action={<SectionPlus label="New View" testid="add-view" onClick={() => setViewEditorOpen(true)} />}
+        >
+          <Show when={savedViews().length === 0}>
+            <div style={{ padding: '10px 14px', color: 'var(--text-tertiary)', 'font-size': 'calc(14px * var(--ts))' }}>
+              Filtered lists you save show up here.
+            </div>
+          </Show>
           <For each={savedViews()}>
             {(v) => (
               <HomeRow
@@ -627,8 +684,33 @@ export function HomeScreen(): JSX.Element {
       );
       case 'projects': return (
         <>
+          <div style={{ position: 'relative', display: 'flex', 'align-items': 'center', margin: '0 10px', padding: '2px 8px 6px' }}>
+            <span style={{
+              flex: '1', 'font-size': 'calc(12px * var(--ts))', 'font-weight': 'var(--fw-700)', 'letter-spacing': '0.05em',
+              'text-transform': 'uppercase', color: 'var(--text-tertiary)',
+            }}>
+              Projects & Areas
+            </span>
+            <SectionPlus label="New project, area or template" testid="add-project-menu" open={projectMenu()} onClick={() => setProjectMenu((o) => !o)} />
+            <Show when={projectMenu()}>
+              <div class="add-menu-veil" style={{ position: 'fixed', background: 'transparent' }} onClick={() => setProjectMenu(false)} />
+              <div class="sticky-popover" data-testid="project-add-menu" style={{ right: '0', bottom: 'auto', top: '100%', 'z-index': '41', 'transform-origin': '100% 0' }}>
+                <AddMenuRow testid="add-project" icon={<ProgressPie progress={0.35} size={20} />} label="New Project"
+                  onClick={() => closeProjectMenu(() => void createProject({ title: '' }).then((id) => push({ name: 'project', id })))} />
+                <AddMenuRow testid="add-area" icon={<Icon name="hexagon" size={20} color="var(--teal)" />} label="New Area"
+                  onClick={() => closeProjectMenu(() => void createArea('').then((id) => push({ name: 'area', id })))} />
+                <AddMenuRow testid="add-template" icon={<Icon name="checklist" size={20} color="var(--purple)" />} label="From Template"
+                  onClick={() => closeProjectMenu(() => setTemplatesOpen(true))} />
+              </div>
+            </Show>
+          </div>
+          <Show when={standaloneProjects().length === 0 && sortedAreas().length === 0}>
+            <div style={{ margin: '0 18px 14px', color: 'var(--text-tertiary)', 'font-size': 'calc(14px * var(--ts))' }}>
+              No projects yet. Tap + to start one.
+            </div>
+          </Show>
           <Show when={standaloneProjects().length > 0}>
-            <Board title="Projects" index={index}>
+            <Board index={index}>
               <For each={standaloneProjects()}>
                 {(p) => (
                   <HomeRow
@@ -670,8 +752,8 @@ export function HomeScreen(): JSX.Element {
     }
   };
 
-  const closeAdd = (then?: () => void) => {
-    setAddOpen(false);
+  const closeProjectMenu = (then?: () => void) => {
+    setProjectMenu(false);
     then?.();
   };
 
@@ -709,7 +791,7 @@ export function HomeScreen(): JSX.Element {
               aria-pressed={editing()}
               onClick={() => {
                 haptic('tick');
-                setAddOpen(false);
+                setProjectMenu(false);
                 setEditing((e) => !e);
               }}
               style={{ ...headerButton, ...(editing() ? { background: 'var(--blue)', color: '#fff' } : {}) }}
@@ -792,31 +874,33 @@ export function HomeScreen(): JSX.Element {
         </div>
       </div>
 
-      <Show when={addOpen()}>
-        <div class="add-menu-veil" data-testid="add-menu-veil" onClick={() => setAddOpen(false)} />
-        <div class="add-menu" data-testid="add-menu">
-          <AddMenuRow testid="add-todo" icon={<Icon name="checklist" size={20} color="var(--blue)" />} label="New To-Do"
-            onClick={() => closeAdd(() => setQuickEntry({ destination: { bucket: 'inbox' } }))} />
-          <AddMenuRow testid="add-project" icon={<ProgressPie progress={0.35} size={20} />} label="New Project"
-            onClick={() => closeAdd(() => void createProject({ title: '' }).then((id) => push({ name: 'project', id })))} />
-          <AddMenuRow testid="add-area" icon={<Icon name="hexagon" size={20} color="var(--teal)" />} label="New Area"
-            onClick={() => closeAdd(() => void createArea('').then((id) => push({ name: 'area', id })))} />
-          <AddMenuRow testid="add-view" icon={<Icon name="layers" size={20} color="var(--teal)" />} label="New View (filtered list)"
-            onClick={() => closeAdd(() => setViewEditorOpen(true))} />
-          <AddMenuRow testid="add-template" icon={<Icon name="checklist" size={20} color="var(--purple)" />} label="Project from Template"
-            onClick={() => closeAdd(() => setTemplatesOpen(true))} />
-          <AddMenuRow testid="add-board" icon={<Icon name="board" size={20} color="var(--blue)" />} label="New Board"
-            onClick={() => closeAdd(() => void createBoard({ title: '' }).then((id) => push({ name: 'board', id })))} />
-        </div>
-      </Show>
-
       <HomeTabBar
         categories={homeLayout().categories}
         selected={category().id}
         onSelect={selectTab}
-        addOpen={addOpen()}
-        onAdd={() => setAddOpen((o) => !o)}
+        addOpen={quickSticky() !== null}
+        onAdd={() => {
+          setProjectMenu(false);
+          setQuickEntry({ destination: { bucket: 'inbox' } });
+        }}
+        onHold={(rect) => {
+          setProjectMenu(false);
+          setQuickSticky(rect);
+        }}
+        onHoldRelease={() => focusQuickSticky?.()}
       />
+      <Show when={quickSticky()}>
+        {(rect) => (
+          <QuickSticky
+            origin={rect()}
+            focusRef={(f) => (focusQuickSticky = f)}
+            onClose={() => {
+              focusQuickSticky = null;
+              setQuickSticky(null);
+            }}
+          />
+        )}
+      </Show>
 
       <Show when={moving()}>
         {(item) => <MoveSheet item={item()} onClose={() => setMoving(null)} />}

@@ -31,18 +31,11 @@ test('home is split into tabs: Tasks, Plan, Focus & Habits, Track', async ({ pag
   await expect(page.getByTestId('home-title')).toHaveText('Track');
 });
 
-test('the + spins into a menu of things to create', async ({ page }) => {
+test('a tap on the + goes straight to a new to-do', async ({ page }) => {
   await loadSeeded(page);
   const plus = page.getByTestId('home-add');
   await expect(plus).toHaveAttribute('aria-expanded', 'false');
   await plus.click();
-  await expect(plus).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByTestId('add-menu')).toBeVisible();
-  await plus.click();
-  await expect(page.getByTestId('add-menu')).toHaveCount(0);
-
-  await plus.click();
-  await page.getByTestId('add-todo').click();
   await expect(page.getByTestId('add-menu')).toHaveCount(0);
   await page.keyboard.type('Water the ferns');
   await page.getByTestId('quick-entry-save').click();

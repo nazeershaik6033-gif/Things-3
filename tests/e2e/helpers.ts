@@ -116,7 +116,8 @@ export async function longPressDrag(
 const HOME_TAB: Record<string, string> = {
   'today-banner': 'tasks', 'home-inbox': 'tasks', 'home-today': 'tasks', 'home-cando': 'tasks',
   'home-upcoming': 'tasks', 'home-prior': 'tasks', 'home-anytime': 'tasks', 'home-someday': 'tasks',
-  'home-logbook': 'tasks', 'home-trash': 'tasks',
+  'home-logbook': 'tasks', 'home-trash': 'tasks', 'home-stickies': 'tasks', 'add-project-menu': 'tasks',
+  'add-view': 'plan',
   'home-calendar': 'plan', 'home-calendar-row': 'plan', 'home-planner': 'plan', 'home-boards': 'plan',
   'home-note': 'plan', 'home-review': 'plan', 'home-review-due': 'plan', 'home-view': 'plan',
   'home-quote': 'focus', 'home-quote-text': 'focus', 'home-focus': 'focus', 'home-target': 'focus',
@@ -156,14 +157,25 @@ export async function closeSettings(page: Page): Promise<void> {
   await page.waitForFunction(() => document.querySelectorAll('.screen').length === 1);
 }
 
-/** Start a new to-do the way a person would: on Home through the tab bar's
- *  + menu, inside a list with Magic Plus. */
+/** Start a new to-do the way a person would: on Home with the tab bar's +,
+ *  inside a list with Magic Plus. */
 export async function tapPlus(page: Page): Promise<void> {
   const top = await page.locator('.screen').last().getAttribute('data-route');
   if (top === 'home') {
     await page.getByTestId('home-add').click();
-    await page.getByTestId('add-todo').click();
   } else {
     await page.getByTestId('magic-plus').click();
   }
+}
+
+/** Home's Projects & Areas + → one of its choices. */
+export async function newFromProjectMenu(page: Page, choice: 'add-project' | 'add-area' | 'add-template'): Promise<void> {
+  await (await homeRow(page, 'add-project-menu')).click();
+  await page.getByTestId(choice).click();
+}
+
+/** Boards screen → New board. */
+export async function newBoard(page: Page): Promise<void> {
+  await (await homeRow(page, 'home-boards')).click();
+  await page.getByTestId('new-board').click();
 }

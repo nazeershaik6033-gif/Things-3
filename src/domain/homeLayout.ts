@@ -8,8 +8,8 @@
 
 export const HOME_ITEMS = [
   // Tasks
-  'banner', 'widgets', 'forYou', 'inbox', 'today', 'cando', 'upcoming', 'prior', 'anytime', 'someday',
-  'projects', 'logbook', 'trash',
+  'banner', 'widgets', 'forYou', 'stickyPins', 'inbox', 'today', 'cando', 'upcoming', 'prior', 'anytime', 'someday',
+  'stickies', 'projects', 'logbook', 'trash',
   // Plan
   'calendarStrip', 'planner', 'calendar', 'boards', 'note', 'review', 'views',
   // Focus & Habits
@@ -48,7 +48,10 @@ export const DEFAULT_LAYOUT: HomeLayout = {
       id: 'tasks',
       title: 'Tasks',
       icon: 'checklist',
-      items: ['banner', 'widgets', 'forYou', 'inbox', 'today', 'cando', 'upcoming', 'prior', 'anytime', 'someday', 'projects', 'logbook', 'trash'],
+      items: [
+        'banner', 'widgets', 'forYou', 'stickyPins', 'inbox', 'today', 'cando', 'upcoming', 'prior', 'anytime', 'someday',
+        'stickies', 'projects', 'logbook', 'trash',
+      ],
     },
     {
       id: 'plan',
@@ -267,6 +270,7 @@ export function tabLabel(title: string): string {
 export const ITEM_LABEL: Record<HomeItemId, string> = {
   banner: 'Today banner',
   widgets: 'Widgets (Up Next, Overdue)',
+  stickyPins: 'Pinned sticky notes',
   forYou: 'For you (recommendations)',
   inbox: 'Inbox',
   today: 'Today',
@@ -275,6 +279,7 @@ export const ITEM_LABEL: Record<HomeItemId, string> = {
   prior: 'Prior',
   anytime: 'Anytime',
   someday: 'Someday',
+  stickies: 'Sticky Notes',
   projects: 'Projects & Areas',
   logbook: 'Logbook',
   trash: 'Trash',
@@ -297,4 +302,6 @@ export const ITEM_LABEL: Record<HomeItemId, string> = {
 };
 
 /** Items drawn as a block (card, strip, list of projects) rather than a single row. */
-export const BLOCK_ITEMS = new Set<HomeItemId>(['banner', 'widgets', 'forYou', 'calendarStrip', 'quote', 'projects', 'views']);
+export const BLOCK_ITEMS = new Set<HomeItemId>([
+  'banner', 'widgets', 'stickyPins', 'forYou', 'calendarStrip', 'quote', 'projects', 'views',
+]);

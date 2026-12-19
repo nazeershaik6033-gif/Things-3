@@ -666,3 +666,39 @@ export interface AiNote {
   provider: string;
   createdAt: number;
 }
+
+// ---- Sticky notes (schema v14) ----
+
+export type StickyColor = 'yellow' | 'pink' | 'mint' | 'sky' | 'lavender' | 'peach';
+export type StickyStatus = 'open' | 'done';
+
+/** A sticky note: a scrap of paper on the wall, not a to-do. It has a place
+ *  on the free-form wall (x, y, tilt) and an order for the grid and the
+ *  stack, so the three layouts are three views of the same notes. */
+export interface StickyNote {
+  id: string;
+  /** Plain text. A line starting with "[ ]" or "[x]" is a checklist item. */
+  text: string;
+  color: StickyColor;
+  /** Wall position: x as a fraction (0..1) of the room left beside the note,
+   *  so a wall made on a phone still fits a wider screen; y in px. */
+  x: number;
+  y: number;
+  /** Tilt in degrees, a little different every time it is put down. */
+  rot: number;
+  /** Order in the grid and the stack (fractional index). */
+  orderKey: string;
+  /** Stacking on the wall: the note touched last sits on top. */
+  touchedAt: number;
+  pinned: boolean;
+  /** Epoch ms of a reminder, or null. */
+  remindAt: number | null;
+  /** When the reminder was shown; set so it fires once. */
+  remindedAt: number | null;
+  status: StickyStatus;
+  doneAt: number | null;
+  /** The to-do this note became, when it was turned into one. */
+  todoId: string | null;
+  createdAt: number;
+  modifiedAt: number;
+}

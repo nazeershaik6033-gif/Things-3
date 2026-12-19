@@ -22,7 +22,8 @@ type TableName =
   | 'sprints' | 'energyLogs' | 'healthDays'
   | 'repeatCfgs' | 'counters' | 'counterDays' | 'dayReviews'
   | 'dayNotes' | 'savedViews' | 'templates'
-  | 'taskEvents' | 'insightFeedback' | 'aiNotes';
+  | 'taskEvents' | 'insightFeedback' | 'aiNotes'
+  | 'stickyNotes';
 
 export interface Op {
   table: TableName;

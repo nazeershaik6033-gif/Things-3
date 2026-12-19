@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { loadSeeded, homeRow, tapPlus } from './helpers';
+import { loadSeeded, homeRow, newFromProjectMenu, tapPlus } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (err) => {
@@ -159,8 +159,7 @@ test('trash and restore from the card; empty trash deletes forever', async ({ pa
 });
 
 test('new project: create, add heading, complete project', async ({ page }) => {
-  await page.getByTestId('home-add').click();
-  await page.getByRole('button', { name: 'New Project' }).click();
+  await newFromProjectMenu(page, 'add-project');
   await page.getByTestId('project-title').fill('Spring cleaning');
 
   // Add a to-do via Magic Plus

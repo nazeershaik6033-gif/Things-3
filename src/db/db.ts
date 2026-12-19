@@ -7,6 +7,7 @@ import type {
   Belief, BeliefRating, BeliefEvidence, QuoteFavorite, QuoteNote,
   Sprint, EnergyLog, HealthDay, RepeatCfg, Counter, CounterDay, DayReview,
   DayNote, SavedView, ProjectTemplate, TaskEvent, InsightFeedback, AiNote,
+  StickyNote,
 } from './models';
 
 export class ClarityDB extends Dexie {
@@ -50,6 +51,7 @@ export class ClarityDB extends Dexie {
   taskEvents!: EntityTable<TaskEvent, 'id'>;
   insightFeedback!: EntityTable<InsightFeedback, 'id'>;
   aiNotes!: EntityTable<AiNote, 'key'>;
+  stickyNotes!: EntityTable<StickyNote, 'id'>;
 
   constructor(name = 'clarity') {
     super(name);
@@ -177,6 +179,10 @@ export class ClarityDB extends Dexie {
       taskEvents: 'id, taskId, at, kind',
       insightFeedback: 'id, insightKey, kind, at',
       aiNotes: 'key, createdAt',
+    });
+    // v14: sticky notes. One new table, nothing to backfill.
+    this.version(14).stores({
+      stickyNotes: 'id, status, orderKey, remindAt',
     });
   }
 }
